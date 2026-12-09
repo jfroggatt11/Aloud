@@ -31,6 +31,11 @@ class Wav2Vec2Espeak:
     """facebook/wav2vec2-xlsr-53-espeak-cv-ft on CPU via transformers."""
 
     def __init__(self, name: str = ACOUSTIC_MODEL):
+        import os
+
+        # The checkpoint is pytorch_model.bin only; without this, transformers asks the Hub
+        # for a safetensors conversion in a background thread on every load.
+        os.environ.setdefault("DISABLE_SAFETENSORS_CONVERSION", "1")
         import torch
         from transformers import Wav2Vec2FeatureExtractor, Wav2Vec2ForCTC, Wav2Vec2PhonemeCTCTokenizer
 

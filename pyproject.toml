@@ -24,6 +24,9 @@ dependencies = [
     "typer>=0.29.3",
 ]
 
+[project.optional-dependencies]
+web = ["fastapi>=0.115", "uvicorn>=0.30", "python-multipart>=0.0.9"]
+
 [project.scripts]
 aloud = "aloud.cli:app"
 

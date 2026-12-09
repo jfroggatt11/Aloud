@@ -1,4 +1,4 @@
-"""Command line: score, record, say, eval-synthetic, eval-recordings, build-lexicon."""
+"""Command line: score, record, serve, lookup, say, eval-synthetic, eval-stress, eval-recordings, build-lexicon."""
 
 from __future__ import annotations
 
@@ -21,6 +21,8 @@ def score(
     text: Optional[Path] = typer.Option(None, exists=True, help="Passage as a text file."),
     image: Optional[Path] = typer.Option(None, exists=True, help="Photo of the passage (OCR)."),
     json_out: Optional[Path] = typer.Option(None, "--json", help="Write the per-word report as JSON."),
+    html_out: Optional[Path] = typer.Option(None, "--html", help="Write a self-contained HTML report (clickable words, audio)."),
+    reference: str = typer.Option("paola", help="Reference voice in the HTML report: paola | riccardo | none."),
     verbose: bool = typer.Option(False, "-v", help="Log stress decisions and fallbacks."),
 ) -> None:
     """Align a recording against its passage and show expected vs. heard phonemes per word."""
@@ -39,6 +41,16 @@ def score(
     if json_out:
         json_out.write_text(json.dumps(_to_json(res, scores), ensure_ascii=False, indent=2), encoding="utf-8")
         console.print(f"Wrote {json_out}")
+    if html_out:
+        _write_html(res, scores, (text or image).stem, html_out, reference)
+
+
+def _write_html(res, scores, title: str, out: Path, reference: str = "paola") -> None:
+    from .report_html import build_html
+
+    with console.status("Writing HTML report (reference audio, dictionary)…"):
+        out.write_text(build_html(res, scores, title, None if reference == "none" else reference), encoding="utf-8")
+    console.print(f"Wrote {out}  [dim](open it in a browser)[/dim]")
 
 
 def _analyse_and_print(passage: str, audio, title: str):
@@ -191,6 +203,7 @@ def record(
     res, scores = _analyse_and_print(passage, audio, take.name)
     (take / "report.json").write_text(json.dumps(_to_json(res, scores), ensure_ascii=False, indent=2), encoding="utf-8")
     (take / "labels.json").write_text(json.dumps(label_template(res.words, passage), ensure_ascii=False, indent=2), encoding="utf-8")
+    _write_html(res, scores, text.stem, take / "report.html")
     console.print(f"Label your mistakes in {take / 'labels.json'} (set \"labelled\": true when done).")
 
 
@@ -248,12 +261,56 @@ def eval_stress(
     print((ROOT / "eval" / "results_stress.md").read_text())
 
 
+@app.command()
+def lookup(word: str) -> None:
+    """Look a word up in the offline dictionary (Wiktionary via kaikki.org)."""
+    from .dictionary import lookup as dict_lookup
+
+    entries = dict_lookup(word)
+    if not entries:
+        console.print(f"“{word}” is not in the offline dictionary.")
+        raise typer.Exit(1)
+    for e in entries:
+        head = f"[bold]{e.word}[/bold] [italic]{e.pos}[/italic]"
+        if e.hyphenation:
+            head += "  " + ", ".join(e.hyphenation)
+        if e.ipa:
+            head += "  " + ", ".join(e.ipa)
+        console.print(head)
+        for k, g in enumerate(e.glosses, 1):
+            console.print(f"  {k}. {g}", highlight=False)
+        for lemma, gl in e.lemma_glosses.items():
+            console.print(f"     [dim]{lemma}: {'; '.join(gl[:3])}[/dim]", highlight=False)
+
+
+@app.command()
+def serve(port: int = typer.Option(8765), open_browser: bool = typer.Option(True, "--open/--no-open")) -> None:
+    """Local web page: record in the browser and get the HTML report (needs `uv sync --extra web`)."""
+    try:
+        import uvicorn
+
+        from .web import app as web_app
+    except ImportError:
+        console.print("The web page needs extra packages: [bold]uv sync --extra web[/bold]")
+        raise typer.Exit(1)
+    url = f"http://127.0.0.1:{port}"
+    console.print(f"Aloud on {url}  (Ctrl-C to stop)")
+    if open_browser:
+        import threading
+        import webbrowser
+
+        threading.Timer(4.0, webbrowser.open, args=(url,)).start()
+    uvicorn.run(web_app, host="127.0.0.1", port=port, log_level="warning")
+
+
 @app.command("build-lexicon")
 def build_lexicon_cmd() -> None:
-    """(Re)build the Wiktionary stress lexicon cache."""
+    """(Re)build the Wiktionary stress lexicon and the offline dictionary."""
+    from .dictionary import build_dictionary
     from .lexicon import build_lexicon
 
-    console.print(f"{len(build_lexicon())} words")
+    console.print(f"stress lexicon: {len(build_lexicon())} words")
+    console.print(f"dictionary: {build_dictionary()} entries")
 
 
 if __name__ == "__main__":

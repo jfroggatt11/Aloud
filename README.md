@@ -9,14 +9,17 @@ and numbers. Everything runs locally on CPU, with no cloud APIs.
 - **Milestone 3:** recording/labelling tools work. The stress check runs but
   is **not yet reliable on synthetic speech** (`eval/results_stress.md`). It
   reports the syllable it heard and almost never flags.
-- **Milestone 4:** the HTML report is next.
+- **Milestone 4:** HTML report (clickable words, your audio next to a
+  reference, syllables with the stress marked, explanations, offline
+  dictionary), `aloud lookup`, and an optional local web page (`aloud serve`).
 
 ## Setup (macOS; Linux works the same with apt packages)
 
 ```sh
 brew install espeak-ng tesseract tesseract-lang ffmpeg   # apt: espeak-ng tesseract-ocr-ita ffmpeg
 uv sync
-uv run aloud build-lexicon        # downloads the Wiktionary extract (~77 MB) and builds the stress lexicon
+uv run aloud build-lexicon        # downloads the Wiktionary extract (~77 MB), builds the stress lexicon and dictionary
+uv sync --extra web               # optional: the local web page (FastAPI)
 ```
 
 The first run downloads the following into `~/.cache/aloud` and `~/.cache/huggingface`
@@ -27,6 +30,7 @@ The first run downloads the following into `~/.cache/aloud` and `~/.cache/huggin
 | `facebook/wav2vec2-xlsr-53-espeak-cv-ft` | ~1.2 GB | Hugging Face |
 | Piper voice `it_IT-paola-medium` | 63 MB | Hugging Face (rhasspy/piper-voices) |
 | kaikki.org Italian Wiktionary extract | 77 MB | kaikki.org |
+| offline dictionary built from it (`dictionary_it.sqlite`) | 85 MB | built locally |
 
 **macOS only:** `phonemizer` can't find Homebrew's `libespeak-ng.dylib` by
 itself. `aloud.config.setup_espeak()` sets `PHONEMIZER_ESPEAK_LIBRARY`
@@ -38,6 +42,9 @@ automatically. Nothing else in the project depends on the OS.
 uv run aloud say "Nel 1975 costava € 3,50." -o take.wav [--voice paola|riccardo|espeak]
 uv run aloud score --text passage.txt --audio take1.wav [--json out.json] [-v]
 uv run aloud score --image photo.jpg --audio take1.wav
+uv run aloud score --text passage.txt --audio take1.wav --html report.html [--reference riccardo|none]
+uv run aloud lookup capito                         # offline dictionary
+uv run aloud serve                                 # local web page: record in the browser → report
 uv run aloud eval-synthetic [--write-thresholds]   # synthetic error set → eval/results_sounds.md
 uv run aloud eval-stress [--fit]                   # moved-stress set → eval/results_stress.md
 uv run pytest
@@ -55,7 +62,10 @@ uv run aloud record --text eval/passages/p01_c_g.txt [--device "MacBook"]
   picked instead.
 - **Recording.** Press Enter to start and Enter to stop. The take is saved
   to `recordings/<date>_<passage>/` (`audio.wav`, `passage.txt`,
-  `meta.json`, `report.json`, `labels.json`).
+  `meta.json`, `report.json`, `report.html`, `labels.json`).
+- **In the browser.** `aloud serve` does the same from a web page on
+  `127.0.0.1` (pick a passage, record, read the report); takes are saved to
+  `recordings/` too unless you untick the box.
 - **Silent takes.** If a take comes out silent, macOS has blocked the mic:
   allow your terminal/editor under System Settings → Privacy & Security →
   Microphone.
@@ -149,6 +159,32 @@ numbers, dates, z/s, everyday speech, written accents, a story.
    - The most prominent syllable is compared with the accepted positions. A
      word is flagged only if a wrong syllable wins by more than `threshold`;
      smaller wins are reported as "unsure" (`?` in the terminal).
+
+7. **Report** (`report_html.py`, `syllables.py`, `dictionary.py`). One
+   self-contained HTML file with no network access: the recording and the
+   reference are embedded as MP3.
+   - The passage is shown with mistakes in red, stress mistakes in orange
+     and (optionally) regional variants underlined. A "to work on" list sits
+     underneath, and the words light up while your recording plays.
+   - Clicking a word shows:
+     - the spelling split into syllables with the stress marked: *cà-pi-to*,
+       with *é/ó* for closed and *è/ò* for open vowels, and the other
+       accepted stresses;
+     - the expected and heard phonemes;
+     - a plain-English explanation of each finding;
+     - the stress check with each syllable's prominence;
+     - the Wiktionary entry, including the lemma for inflected forms
+       (*capito* → *capire*, *capitare*).
+   - **▶ You** plays your word: an exact cut of the recording, using Web
+     Audio. **▶ Reference** plays Piper reading the word from Aloud's
+     expected phonemes, so it uses the lexicon's stress, not Piper's guess.
+     Both can be played at 0.75× or 0.6×.
+   - The syllable split follows the expected pronunciation. It agrees with
+     Wiktionary's hyphenation for 96.8% of 20,000 words. The rest are mostly
+     hiatus words like *ri-en-tro*, which the stress check's glide rule counts
+     as *rien-tro*.
+   - The dictionary is a SQLite file built once from the kaikki extract.
+     `report.html#t=12` opens the report with token 12 selected.
 
 ## Evaluation
 

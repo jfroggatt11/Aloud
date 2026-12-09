@@ -45,6 +45,17 @@ def _espeak(text: str, out: Path, speed: int = 150) -> None:
     subprocess.run(["espeak-ng", "-v", "it", "-s", str(speed), "-w", str(out), text], check=True)
 
 
+def synthesize_array(text: str, voice: str = "paola", length_scale: float = 1.0):
+    """Synthesize in memory with a Piper voice: (float32 samples, sample rate)."""
+    import numpy as np
+    from piper_tts import SynthesisConfig
+
+    v = _piper(PIPER_VOICES[voice])
+    chunks = [c.audio_float_array for c in v.synthesize(text, syn_config=SynthesisConfig(length_scale=length_scale))]
+    audio = np.concatenate(chunks) if chunks else np.zeros(0, dtype=np.float32)
+    return audio, v.config.sample_rate
+
+
 def synthesize(text: str, out: str | Path, voice: str = "paola", length_scale: float = 1.0) -> Path:
     """Write a wav of `text`. Raw phonemes may be embedded as [[ ... ]] (Piper voices)."""
     out = Path(out)
