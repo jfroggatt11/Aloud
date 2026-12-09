@@ -1,0 +1,36 @@
+[project]
+name = "aloud"
+version = "0.1.0"
+description = "Local Italian read-aloud pronunciation checker (prototype)"
+readme = "README.md"
+authors = [
+    { name = "Jonah", email = "jonahfroggatt@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "librosa>=1.0.1",
+    "num2words>=0.5.14",
+    "numpy>=2.5.5",
+    "phonemizer>=3.6.0",
+    "pillow>=13.0.0",
+    "piper-tts>=1.9.0",
+    "praat-parselmouth>=0.4.7",
+    "pytesseract>=0.3.13",
+    "rich>=15.0.0",
+    "soundfile>=0.14.0",
+    "torch>=2.15.0",
+    "transformers>=5.27.0",
+    "typer>=0.29.3",
+]
+
+[project.scripts]
+aloud = "aloud.cli:app"
+
+[build-system]
+requires = ["uv_build>=0.9.6,<0.10.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

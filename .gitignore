@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+# audio and generated reports stay local
+*.wav
+*.m4a
+*.mp3
+samples/*.json
+reports/
+recordings/
+eval/out/
