@@ -153,3 +153,20 @@ def _mark_glides(phones: list[Phone], boundary_after: set[int]) -> None:
     for j in range(1, len(phones)):
         if phones[j].glide and phones[j - 1].glide and phones[j - 1].esym[0] in VOWELS:
             phones[j - 1].glide = False
+
+
+def espeak_string(pron: Pron) -> str:
+    """Render phones back to espeak-style IPA (for Piper's [[ ]] input)."""
+    out = []
+    for p in pron.phones:
+        s = p.esym
+        if p.long:
+            s = s + s if p.long_style == "double" else s + LENGTH
+        out.append((PRIMARY if p.stress == 1 else "") + s)
+    return "".join(out)
+
+
+def move_stress(ipa: str, pos_from_end: int) -> str:
+    pron = parse_ipa(ipa)
+    pron.set_stress_from_end(pos_from_end)
+    return espeak_string(pron)

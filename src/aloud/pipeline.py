@@ -41,6 +41,7 @@ class Analysis:
     alignment: Alignment | None = None
     decoded: list[Decoded] = field(default_factory=list)
     audio: np.ndarray | None = None
+    text: str = ""
 
 
 def _sentences(text: str, tokens: list[Token]) -> list[list[Token]]:
@@ -131,4 +132,4 @@ def analyse(text: str, audio: np.ndarray | str, rec: PhonemeRecognizer | None = 
                 [tm.tokens[k] for k in ks], heard, phone_spans,
             )
         )
-    return Analysis(tokens, results, tm.substitutions, choice, len(audio) / SAMPLE_RATE, logp, tm, al, decoded, audio)
+    return Analysis(tokens, results, tm.substitutions, choice, len(audio) / SAMPLE_RATE, logp, tm, al, decoded, audio, text)

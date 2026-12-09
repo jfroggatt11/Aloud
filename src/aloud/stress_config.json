@@ -1,0 +1,20 @@
+{
+  "note": "Prominence weights (fitted by `aloud eval-stress --fit`) and the margin needed to flag wrong stress.",
+  "config": {
+    "threshold": 4.708,
+    "max_vowel_s": 0.4,
+    "pause_drop_db": 15.0,
+    "weights": {
+      "dur": 0.68,
+      "syl": 0.504,
+      "f0": -0.053,
+      "f0_slope": 0.05,
+      "db": 0.321,
+      "last": -1.318,
+      "last_dur": -0.031,
+      "last_syl": -0.059,
+      "last_f0": 0.062,
+      "final_last_dur": -0.05
+    }
+  }
+}

@@ -3,10 +3,13 @@
 Read an Italian passage aloud and get word-by-word feedback on sounds, stress
 and numbers. Everything runs locally on CPU, with no cloud APIs.
 
-**Status:** milestones 1–2 work: normalisation → G2P → phoneme recognition →
-forced alignment → sound scoring, with a synthetic evaluation
-(`eval/results_sounds.md`). The stress check and the HTML report come in
-milestones 3–4.
+**Status:**
+- **Milestones 1–2 work:** normalisation → G2P → phoneme recognition →
+  alignment → sound scoring (`eval/results_sounds.md`).
+- **Milestone 3:** recording/labelling tools work. The stress check runs but
+  is **not yet reliable on synthetic speech** (`eval/results_stress.md`). It
+  reports the syllable it heard and almost never flags.
+- **Milestone 4:** the HTML report is next.
 
 ## Setup (macOS; Linux works the same with apt packages)
 
@@ -36,8 +39,35 @@ uv run aloud say "Nel 1975 costava € 3,50." -o take.wav [--voice paola|riccard
 uv run aloud score --text passage.txt --audio take1.wav [--json out.json] [-v]
 uv run aloud score --image photo.jpg --audio take1.wav
 uv run aloud eval-synthetic [--write-thresholds]   # synthetic error set → eval/results_sounds.md
+uv run aloud eval-stress [--fit]                   # moved-stress set → eval/results_stress.md
 uv run pytest
 ```
+
+## Recording yourself
+
+```sh
+uv run aloud record --list-devices
+uv run aloud record --text eval/passages/p01_c_g.txt [--device "MacBook"]
+```
+
+- **Microphone choice.** If your default input is a virtual device
+  (BlackHole, Background Music, Aggregate), the first real microphone is
+  picked instead.
+- **Recording.** Press Enter to start and Enter to stop. The take is saved
+  to `recordings/<date>_<passage>/` (`audio.wav`, `passage.txt`,
+  `meta.json`, `report.json`, `labels.json`).
+- **Silent takes.** If a take comes out silent, macOS has blocked the mic:
+  allow your terminal/editor under System Settings → Privacy & Security →
+  Microphone.
+- **Labelling.** Open `labels.json` and, for each word you got wrong, add
+  the categories to `sound_errors` and/or set `stress_wrong`, then set
+  `"labelled": true`. Leaving correct words alone is fine: correct readings
+  are what measure false alarms.
+- **Accuracy.** `uv run aloud eval-recordings` scores every labelled take
+  with the current settings and compares the result with your labels.
+
+`eval/passages/` has 10 practice passages: c/g, gli/gn/sc, doubles, stress,
+numbers, dates, z/s, everyday speech, written accents, a story.
 
 ## How it works
 
@@ -102,6 +132,23 @@ uv run pytest
    - **The word score (0–100)** is the mean, over the word's sounds, of
      `sigmoid(margin + threshold)`, so 50 sits exactly at the flagging
      boundary.
+
+6. **Stress** (`score_stress.py`; see the module docstring).
+   - Words checked: 2+ syllables, known stress, not a function word, not a
+     compound number.
+   - Cues measured for each vowel:
+     - vowel duration (CTC spike → next phone, trimmed at pauses);
+     - syllable length (between energy dips);
+     - median F0 and F0 slope (Praat via parselmouth);
+     - peak energy.
+
+     All are relative to the word's mean.
+   - Prominence is a weighted sum with corrections for the last syllable.
+     The weights are fitted on correct speech by a conditional logit,
+     stored in `src/aloud/stress_config.json`, and editable by hand.
+   - The most prominent syllable is compared with the accepted positions. A
+     word is flagged only if a wrong syllable wins by more than `threshold`;
+     smaller wins are reported as "unsure" (`?` in the terminal).
 
 ## Evaluation
 

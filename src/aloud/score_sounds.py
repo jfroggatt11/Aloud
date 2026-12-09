@@ -106,6 +106,7 @@ class WordScore:
     errors: list[str] = field(default_factory=list)
     infos: list[str] = field(default_factory=list)
     score: float = 100.0
+    stress: object = None  # StressResult, attached by the caller
 
 
 # ---------------------------------------------------------------- competitors

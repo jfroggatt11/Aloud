@@ -1,0 +1,20 @@
+[
+  {"id": "telefono", "text": "Ho lasciato il telefono sul tavolo della cucina.", "target": "telefono", "wrong_pos": 2},
+  {"id": "macchina", "text": "La macchina di mio padre è rossa.", "target": "macchina", "wrong_pos": 2},
+  {"id": "citta", "text": "Questa città è piena di turisti d'estate.", "target": "città", "wrong_pos": 2},
+  {"id": "parlano", "text": "I miei vicini parlano sempre a voce alta.", "target": "parlano", "wrong_pos": 2},
+  {"id": "difficile", "text": "L'esame di matematica era molto difficile.", "target": "difficile", "wrong_pos": 2},
+  {"id": "napoli", "text": "Domani partiamo per Napoli con il treno.", "target": "Napoli", "wrong_pos": 2},
+  {"id": "universita", "text": "Mia cugina studia all'università di Torino.", "target": "università", "wrong_pos": 2},
+  {"id": "lavoro", "text": "Il mio lavoro comincia alle nove.", "target": "lavoro", "wrong_pos": 3},
+  {"id": "perche", "text": "Non so perché sia arrivato tardi.", "target": "perché", "wrong_pos": 2},
+  {"id": "pagina", "text": "Leggete la pagina venti del libro.", "target": "pagina", "wrong_pos": 2},
+  {"id": "numero", "text": "Mi dai il tuo numero di casa?", "target": "numero", "wrong_pos": 2},
+  {"id": "mangiare", "text": "Stasera vogliamo mangiare fuori.", "target": "mangiare", "wrong_pos": 3},
+  {"id": "tavolo", "text": "Il gatto dorme sotto il tavolo.", "target": "tavolo", "wrong_pos": 2},
+  {"id": "abitano", "text": "I miei nonni abitano in campagna.", "target": "abitano", "wrong_pos": 2},
+  {"id": "finestra", "text": "Apri la finestra, per favore.", "target": "finestra", "wrong_pos": 3},
+  {"id": "musica", "text": "Mi piace ascoltare la musica classica.", "target": "musica", "wrong_pos": 2},
+  {"id": "caffe", "text": "Prendiamo un caffè al bar vicino.", "target": "caffè", "wrong_pos": 2},
+  {"id": "ragazzo", "text": "Il ragazzo legge un libro in giardino.", "target": "ragazzo", "wrong_pos": 3}
+]

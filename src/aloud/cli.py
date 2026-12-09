@@ -1,4 +1,4 @@
-"""Command line: `aloud score`, `aloud say`, `aloud build-lexicon`."""
+"""Command line: score, record, say, eval-synthetic, eval-recordings, build-lexicon."""
 
 from __future__ import annotations
 
@@ -25,8 +25,6 @@ def score(
 ) -> None:
     """Align a recording against its passage and show expected vs. heard phonemes per word."""
     logging.basicConfig(level=logging.INFO if verbose else logging.WARNING, format="%(levelname)s %(message)s")
-    from .pipeline import analyse
-
     if text:
         passage = text.read_text(encoding="utf-8")
     elif image:
@@ -37,16 +35,29 @@ def score(
     else:
         raise typer.BadParameter("give --text or --image")
 
+    res, scores = _analyse_and_print(passage, audio, audio.name)
+    if json_out:
+        json_out.write_text(json.dumps(_to_json(res, scores), ensure_ascii=False, indent=2), encoding="utf-8")
+        console.print(f"Wrote {json_out}")
+
+
+def _analyse_and_print(passage: str, audio, title: str):
+    """Run the full analysis and print the per-word table. Returns (analysis, scores)."""
     with console.status("Running acoustic model…"):
         from .acoustic import default_recognizer
+        from .pipeline import analyse
         from .score_sounds import score_sounds
+        from .score_stress import score_stress
 
         rec = default_recognizer()
         res = analyse(passage, audio, rec)
         scores = score_sounds(res, rec.vocab, rec.blank_id)
+        stress = score_stress(res)
+        for ws, st in zip(scores, stress):
+            ws.stress = st
 
-    table = Table(title=f"{audio.name}  ({res.duration:.1f}s)", show_lines=False)
-    for col in ("token", "word", "expected", "heard (free decoding)", "score", "result", "time"):
+    table = Table(title=f"{title}  ({res.duration:.1f}s)", show_lines=False)
+    for col in ("token", "word", "expected", "heard (free decoding)", "score", "sounds", "stress", "time"):
         table.add_column(col)
     colour = {"ok": "green", "info": "cyan", "error": "red"}
     for w, ws in zip(res.words, scores):
@@ -61,6 +72,7 @@ def score(
             heard,
             f"{ws.score:.0f}",
             f"[{colour[ws.verdict]}]" + ("; ".join(findings) or "ok") + "[/]",
+            _stress_cell(ws.stress),
             f"{w.start:5.2f}–{w.end:5.2f}",
         )
     console.print(table)
@@ -72,9 +84,21 @@ def score(
         for n in w.wp.notes:
             console.print(f"[dim]{w.wp.text}: {n}[/dim]")
 
-    if json_out:
-        json_out.write_text(json.dumps(_to_json(res, scores), ensure_ascii=False, indent=2), encoding="utf-8")
-        console.print(f"Wrote {json_out}")
+    return res, scores
+
+
+_ORD = {1: "last", 2: "2nd-last", 3: "3rd-last", 4: "4th-last"}
+
+
+def _stress_cell(st) -> str:
+    if not st.checked:
+        return "[dim]–[/dim]"
+    if st.verdict == "ok":
+        return "[green]ok[/green]"
+    heard = _ORD.get(st.heard, f"{st.heard}th-last")
+    if st.verdict == "wrong":
+        return f"[red]✗ on {heard} ({st.confidence:.0%})[/red]"
+    return f"[dim]? {heard}[/dim]"
 
 
 def _to_json(res, scores) -> dict:
@@ -100,6 +124,17 @@ def _to_json(res, scores) -> dict:
                 "infos": ws.infos,
                 "score": ws.score,
                 "alignment_ops": ws.ops,
+                "stress": {
+                    "checked": ws.stress.checked, "verdict": ws.stress.verdict, "reason": ws.stress.reason,
+                    "expected_from_end": ws.stress.expected, "heard_from_end": ws.stress.heard,
+                    "margin": ws.stress.margin, "confidence": ws.stress.confidence,
+                    "syllables": [
+                        {"start": round(x.start, 3), "end": round(x.end, 3), "prominence": x.prominence,
+                         "f0_st": None if x.f0_st is None else round(x.f0_st, 2), "db": round(x.intensity_db, 1),
+                         "vowel_s": round(x.duration, 3)}
+                        for x in ws.stress.syllables
+                    ],
+                },
                 "phones": [
                     {
                         "ipa": p.ipa, "start": round(p.start, 3), "end": round(p.end, 3),
@@ -114,6 +149,60 @@ def _to_json(res, scores) -> dict:
             for w, ws in zip(res.words, scores)
         ],
     }
+
+
+@app.command()
+def record(
+    text: Optional[Path] = typer.Option(None, exists=True, help="Passage to read (e.g. eval/passages/p01_c_g.txt)."),
+    device: Optional[str] = typer.Option(None, help="Input device index or name substring (see --list-devices)."),
+    seconds: Optional[float] = typer.Option(None, help="Record for a fixed time instead of until Enter."),
+    out: Path = typer.Option(Path("recordings"), help="Folder for takes."),
+    no_score: bool = typer.Option(False, "--no-score", help="Only save the take."),
+    list_devices: bool = typer.Option(False, "--list-devices", help="List input devices and exit."),
+) -> None:
+    """Show a passage, record yourself reading it, save the take and score it."""
+    from rich.panel import Panel
+
+    from .record import input_devices, label_template, level_check, pick_device, record as rec_audio, save_take
+
+    if list_devices:
+        for i, name in input_devices():
+            console.print(f"{i:3d}  {name}")
+        return
+    if text is None:
+        raise typer.BadParameter("give --text")
+    passage = text.read_text(encoding="utf-8").strip()
+    dev, dev_name = pick_device(device)
+    console.print(Panel(passage, title=text.name, padding=(1, 2)))
+    console.print(f"[dim]Microphone: {dev_name}[/dim]")
+    if seconds is None:
+        input("Press Enter to start recording… ")
+    audio = rec_audio(dev, seconds, on_start=lambda: console.print(
+        "[bold red]● Recording[/bold red] – " + ("press Enter to stop" if seconds is None else f"{seconds:.0f} s")))
+    warning = level_check(audio)
+    if warning:
+        console.print(f"[yellow]Warning: {warning}[/yellow]")
+        if "silent" in warning or "shorter" in warning:
+            raise typer.Exit(1)
+    take = save_take(out, text, passage, audio, dev_name)
+    console.print(f"Saved {take}")
+    if no_score:
+        return
+    res, scores = _analyse_and_print(passage, audio, take.name)
+    (take / "report.json").write_text(json.dumps(_to_json(res, scores), ensure_ascii=False, indent=2), encoding="utf-8")
+    (take / "labels.json").write_text(json.dumps(label_template(res.words, passage), ensure_ascii=False, indent=2), encoding="utf-8")
+    console.print(f"Label your mistakes in {take / 'labels.json'} (set \"labelled\": true when done).")
+
+
+@app.command("eval-recordings")
+def eval_recordings(root: Path = typer.Option(Path("recordings"), exists=True)) -> None:
+    """Compare the model with your hand labels on recorded takes."""
+    logging.basicConfig(level=logging.WARNING)
+    from .evaluate import evaluate_recordings
+
+    with console.status("Scoring labelled takes…"):
+        text = evaluate_recordings(root)
+    print(text)
 
 
 @app.command()
@@ -143,6 +232,20 @@ def eval_synthetic(
     with console.status("Synthesizing and scoring…"):
         run(voices.split(","), write_thresholds)
     print((ROOT / "eval" / "results_sounds.md").read_text())
+
+
+@app.command("eval-stress")
+def eval_stress(
+    voices: str = typer.Option("paola,riccardo,espeak", help="Comma-separated TTS voices."),
+    fit: bool = typer.Option(False, help="Save fitted weights/threshold to src/aloud/stress_config.json."),
+) -> None:
+    """Synthesize moved-stress errors, fit prominence weights, report detection / false alarms."""
+    logging.basicConfig(level=logging.WARNING)
+    from .evaluate import ROOT, run_stress
+
+    with console.status("Synthesizing and measuring syllables…"):
+        run_stress(voices.split(","), fit)
+    print((ROOT / "eval" / "results_stress.md").read_text())
 
 
 @app.command("build-lexicon")

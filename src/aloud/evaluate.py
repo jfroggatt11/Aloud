@@ -230,3 +230,265 @@ def run(voices: list[str], write_thresholds: bool = False) -> dict:
                      "Written by `aloud eval-synthetic --write-thresholds`.",
              "thresholds": R["final_thresholds"]}, indent=2) + "\n")
     return R
+
+
+# ---------------------------------------------------------------- real recordings
+
+
+def load_labelled_takes(root: Path) -> list[tuple[Path, dict]]:
+    takes = []
+    for lab in sorted(Path(root).glob("*/labels.json")):
+        d = json.loads(lab.read_text(encoding="utf-8"))
+        if d.get("labelled"):
+            takes.append((lab.parent, d))
+    return takes
+
+
+def evaluate_recordings(root: Path) -> str:
+    """Score every labelled take with the current model/thresholds and compare
+    with the hand labels, word by word."""
+    from .acoustic import default_recognizer, load_audio
+    from .pipeline import analyse
+    from .score_sounds import score_sounds
+    from .score_stress import score_stress
+
+    takes = load_labelled_takes(root)
+    if not takes:
+        return f"No labelled takes in {root} (record with `aloud record`, then set \"labelled\": true)."
+    rec = default_recognizer()
+    n_words = fa = tp = tp_cat = fn = 0
+    fa_examples, miss_examples = [], []
+    per_cat: dict[str, list[int]] = {}
+    st = {"checked": 0, "labelled_wrong": 0, "flagged_wrong": 0, "detected": 0, "false_alarms": 0, "heard_right": 0}
+    st_fa, st_miss = [], []
+    for take, lab in takes:
+        passage = (take / "passage.txt").read_text(encoding="utf-8")
+        a = analyse(passage, load_audio(take / "audio.wav"), rec)
+        scores = score_sounds(a, rec.vocab, rec.blank_id)
+        stresses = score_stress(a)
+        by_i = {w["i"]: w for w in lab["words"]}
+        for i, (w, ws, sr) in enumerate(zip(a.words, scores, stresses)):
+            gold = by_i.get(i)
+            if gold is None or gold.get("skip") or gold["word"] != w.wp.text:
+                continue
+            n_words += 1
+            if sr.checked:
+                st["checked"] += 1
+                wrong, flagged = bool(gold.get("stress_wrong")), sr.verdict == "wrong"
+                st["labelled_wrong"] += wrong
+                st["flagged_wrong"] += flagged
+                st["detected"] += wrong and flagged
+                st["heard_right"] += (not wrong) and sr.heard in sr.expected
+                if flagged and not wrong:
+                    st["false_alarms"] += 1
+                    st_fa.append(f"{take.name}:{w.wp.text}")
+                if wrong and not flagged:
+                    st_miss.append(f"{take.name}:{w.wp.text}(heard {sr.heard}, margin {sr.margin})")
+            pred, true = set(ws.errors), set(gold["sound_errors"])
+            if true:
+                for c in true:
+                    per_cat.setdefault(c, [0, 0])
+                    per_cat[c][0] += 1
+                    per_cat[c][1] += c in pred
+                if pred:
+                    tp += 1
+                    tp_cat += bool(pred & true)
+                else:
+                    fn += 1
+                    miss_examples.append(f"{take.name}:{w.wp.text}({','.join(sorted(true))})")
+            elif pred:
+                fa += 1
+                fa_examples.append(f"{take.name}:{w.wp.text}({','.join(sorted(pred))})")
+    n_err = tp + fn
+    clean = n_words - n_err
+    lines = [
+        f"# Your recordings: sound errors ({len(takes)} labelled takes, {n_words} words)", "",
+        f"- Words you marked as wrong: {n_err}; flagged by Aloud: {tp} ({tp_cat} with a matching category)",
+        f"- Words you marked as fine: {clean}; flagged anyway (false alarms): {fa}"
+        + (f" = {fa / clean:.1%}" if clean else ""),
+        "", "Per category (detected/labelled): " + ", ".join(f"{c} {d}/{n}" for c, (n, d) in sorted(per_cat.items())),
+        "", "False alarms: " + (", ".join(fa_examples) or "none"),
+        "", "Missed: " + (", ".join(miss_examples) or "none"),
+        "", f"## Stress ({st['checked']} checkable words)", "",
+        f"- Most prominent syllable = the right one on {st['heard_right']}/{st['checked'] - st['labelled_wrong']} words you stressed correctly",
+        f"- Wrong stress you marked: {st['labelled_wrong']}; flagged: {st['detected']}",
+        f"- False alarms: {st['false_alarms']}" + (f" ({', '.join(st_fa)})" if st_fa else ""),
+        "- Missed: " + (", ".join(st_miss) or "none"),
+    ]
+    return "\n".join(lines) + "\n"
+
+
+# ---------------------------------------------------------------- stress
+
+STRESS_SET_PATH = ROOT / "eval" / "stress_set.json"
+_MNEMONIC_VOWELS = set("aeEiIoOuU")
+
+
+def espeak_mnemonic_moved(word: str, pos_from_end: int) -> str:
+    """espeak-ng's own phoneme notation for `word` with stress moved."""
+    import subprocess
+
+    mn = subprocess.run(["espeak-ng", "-v", "it", "-q", "-x", word], capture_output=True, text=True, check=True).stdout.strip()
+    mn = mn.replace("'", "").replace(",", "")
+    idx = [i for i, ch in enumerate(mn) if ch in _MNEMONIC_VOWELS]
+    k = idx[len(idx) - pos_from_end]
+    return mn[:k] + "'" + mn[k:]
+
+
+def stress_error_text(item: dict, voice: str) -> str:
+    from .g2p import g2p
+    from .phones import move_stress
+
+    pattern = re.compile(rf"(?<!\w){re.escape(item['target'])}(?!\w)")
+    spoken = spoken_text(item["text"])
+    if voice == "espeak":
+        return pattern.sub(f"[[{espeak_mnemonic_moved(item['target'], item['wrong_pos'])}]]", spoken, count=1)
+    ipa = g2p([[(item["target"], 0, "word")]])[0].espeak
+    return pattern.sub(f"[[ {move_stress(ipa, item['wrong_pos'])} ]]", spoken, count=1)
+
+
+def synthesize_stress_set(voices: list[str], items: list[dict]) -> list[dict]:
+    from .tts import synthesize
+
+    recs = []
+    for voice in voices:
+        d = OUT_DIR / "stress" / voice
+        d.mkdir(parents=True, exist_ok=True)
+        for it in items:
+            for version, text in (("correct", spoken_text(it["text"])), ("error", stress_error_text(it, voice))):
+                wav = d / f"{it['id']}_{version}.wav"
+                if not wav.exists():
+                    if voice == "espeak" and version == "error":
+                        import subprocess
+
+                        subprocess.run(["espeak-ng", "-v", "it", "-w", str(wav), text], check=True)
+                    else:
+                        synthesize(text, wav, voice=voice)
+                recs.append({"voice": voice, "id": it["id"], "version": version, "wav": str(wav), "spoken": text,
+                             "text": it["text"], "target": it["target"]})
+    return recs
+
+
+def collect_stress(voices: list[str]) -> list[dict]:
+    """Syllable features for every checkable word in all correct synthetic
+    readings, plus the moved-stress target words."""
+    from dataclasses import asdict
+
+    from .acoustic import default_recognizer
+    from .pipeline import analyse
+    from .score_stress import syllable_features
+    from .tts import synthesize
+
+    rec = default_recognizer()
+    sounds = json.loads(SET_PATH.read_text())
+    stress = json.loads(STRESS_SET_PATH.read_text())
+    jobs = synthesize_stress_set(voices, stress)
+    for v in voices:  # correct readings of the sound set and the practice passages
+        for it in sounds:
+            wav = OUT_DIR / v / f"{it['id']}_correct.wav"
+            if not wav.exists():
+                synthesize_set([v], [it])
+            jobs.append({"voice": v, "id": "s_" + it["id"], "version": "correct", "wav": str(wav), "text": it["text"], "target": None})
+        for p in sorted((ROOT / "eval" / "passages").glob("*.txt")):
+            wav = OUT_DIR / "passages" / v / f"{p.stem}.wav"
+            wav.parent.mkdir(parents=True, exist_ok=True)
+            text = p.read_text(encoding="utf-8").strip()
+            if not wav.exists():
+                synthesize(spoken_text(text), wav, voice=v)
+            jobs.append({"voice": v, "id": p.stem, "version": "correct", "wav": str(wav), "text": text, "target": None})
+    rows = []
+    for j in jobs:
+        a = analyse(j["text"], j["wav"], rec)
+        target_idx = set()
+        if j["target"]:
+            tok = next(t for t in normalize(j["text"]) if j["target"] in (t.text, t.text.split("'")[-1]))
+            target_idx = {i for i, w in enumerate(a.words) if w.token.index == tok.index}
+        for r in syllable_features(a):
+            if not r.checked:
+                continue
+            is_target = r.word_index in target_idx
+            if j["version"] == "error" and not is_target:
+                continue  # the rest of an error sentence is not clean data
+            rows.append({
+                "voice": j["voice"], "id": j["id"], "version": j["version"], "is_target": is_target,
+                "word": a.words[r.word_index].wp.text, "expected": r.expected,
+                "syllables": [{"features": s.features, "duration": s.duration} for s in r.syllables],
+            })
+    return rows
+
+
+def _stress_eval(train: list[dict], test: list[dict], slack: float = 0.25) -> dict:
+    from .score_stress import StressResult, Syllable, config, decide, fit_weights
+
+    fit_rows = [r for r in train if r["version"] == "correct" and len(r["expected"]) == 1]
+    weights = fit_weights([[s["features"] for s in r["syllables"]] for r in fit_rows],
+                          [len(r["syllables"]) - r["expected"][0] for r in fit_rows])
+
+    def run(rows, thr):
+        cfg = {**config(), "weights": weights, "threshold": thr}
+        res = []
+        for r in rows:
+            sr = StressResult(0, True, r["expected"], syllables=[Syllable(0, 0, 0, s["duration"], None, 0, s["features"]) for s in r["syllables"]])
+            res.append(decide([sr], cfg)[0])
+        return res
+
+    # Threshold: no false alarms on the training voices' correct words.
+    train_correct = [r for r in train if r["version"] == "correct"]
+    margins = [x.margin for x in run(train_correct, 1e9) if x.heard not in x.expected]
+    thr = round(max([0.0] + [m + slack for m in margins]), 3)
+    out = run(test, thr)
+    correct = [(r, x) for r, x in zip(test, out) if r["version"] == "correct"]
+    errors = [(r, x) for r, x in zip(test, out) if r["version"] == "error"]
+    return {
+        "weights": weights, "threshold": thr,
+        "accuracy_correct": sum(x.heard in x.expected for _, x in correct) / max(len(correct), 1),
+        "n_correct": len(correct), "false_alarms": sum(x.verdict == "wrong" for _, x in correct),
+        "n_errors": len(errors), "detected": sum(x.verdict == "wrong" for _, x in errors),
+        "heard_wrong_unflagged": sum(x.verdict == "unsure" for _, x in errors),
+        "fa_examples": [f"{r['voice']}:{r['word']}" for r, x in correct if x.verdict == "wrong"],
+        "missed": [f"{r['voice']}:{r['word']}(heard {x.heard}, margin {x.margin})" for r, x in errors if x.verdict != "wrong"],
+    }
+
+
+def stress_report(rows: list[dict]) -> dict:
+    voices = sorted({r["voice"] for r in rows})
+    lovo = {v: _stress_eval([r for r in rows if r["voice"] != v], [r for r in rows if r["voice"] == v]) for v in voices}
+    final = _stress_eval(rows, rows)
+    return {"leave_one_voice_out": lovo, "final": final}
+
+
+def stress_markdown(R: dict) -> str:
+    lines = ["# Synthetic evaluation: stress", "",
+             "Generated by `aloud eval-stress`. Correct words: every checkable word in correct readings "
+             "(sound set, stress set, practice passages). Errors: stress-set target words with the stress "
+             "moved (Piper via IPA, espeak via its phoneme notation). Weights and threshold for each voice "
+             "are fitted on the other voices; the threshold allows no false alarms there.", "",
+             "| voice | right syllable on correct words | false alarms | wrong stress detected | heard wrong but below threshold |",
+             "|---|---|---|---|---|"]
+    t = [0, 0, 0, 0, 0, 0]
+    for v, m in R["leave_one_voice_out"].items():
+        lines.append(f"| {v} | {m['accuracy_correct']:.0%} of {m['n_correct']} | {m['false_alarms']}/{m['n_correct']} | "
+                     f"{m['detected']}/{m['n_errors']} | {m['heard_wrong_unflagged']} |")
+        t = [t[0] + m["false_alarms"], t[1] + m["n_correct"], t[2] + m["detected"], t[3] + m["n_errors"], 0, 0]
+    lines.append(f"| **all** | | **{t[0]}/{t[1]}** | **{t[2]}/{t[3]}** | |")
+    lines += ["", "False alarms: " + (", ".join(e for m in R["leave_one_voice_out"].values() for e in m["fa_examples"]) or "none"),
+              "", "Missed: " + ", ".join(e for m in R["leave_one_voice_out"].values() for e in m["missed"]),
+              "", f"Shipped weights (all voices): `{json.dumps(R['final']['weights'])}`, threshold {R['final']['threshold']}"]
+    return "\n".join(lines) + "\n"
+
+
+def run_stress(voices: list[str], fit: bool = False) -> dict:
+    cache = OUT_DIR / "stress_features.json"
+    rows = collect_stress(voices)
+    cache.write_text(json.dumps(rows, ensure_ascii=False))
+    R = stress_report(rows)
+    (ROOT / "eval" / "results_stress.md").write_text(stress_markdown(R), encoding="utf-8")
+    if fit:
+        from .score_stress import CONFIG_PATH, DEFAULTS
+
+        CONFIG_PATH.write_text(json.dumps({
+            "note": "Prominence weights (fitted by `aloud eval-stress --fit`) and the margin needed to flag wrong stress.",
+            "config": {**{k: v for k, v in DEFAULTS.items() if k != "weights"},
+                       "weights": R["final"]["weights"], "threshold": R["final"]["threshold"]},
+        }, indent=2) + "\n")
+    return R
