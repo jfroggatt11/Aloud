@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 import logging
 import re
 import unicodedata
@@ -54,10 +55,45 @@ def phonemize_words(sentences: list[list[str]]) -> list[list[str]]:
     for words, ipa in zip(sentences, out_s):
         parts = ipa.split()
         if len(parts) != len(words):
-            log.info("espeak split mismatch, phonemizing word by word: %s", " ".join(words))
-            parts = espeak_ipa(words)
+            # espeak splits some words ("stasera" -> "stˌa sˈera") or joins
+            # others; regroup its output using isolated-word IPA as a guide.
+            log.info("espeak split %d words into %d parts: %s", len(words), len(parts), " ".join(words))
+            parts = _regroup(parts, espeak_ipa(words))
         result.append(parts)
     return result
+
+
+def _strip(ipa: str) -> str:
+    return re.sub("[ˈˌː]", "", ipa)
+
+
+def _regroup(parts: list[str], isolated: list[str], max_join: int = 3) -> list[str]:
+    """Assign consecutive espeak output parts to words (1..max_join parts each)
+    so the concatenations best match each word's isolated pronunciation. Falls
+    back to the isolated pronunciations when no assignment exists."""
+    n, m = len(isolated), len(parts)
+    INF = float("inf")
+    cost = [[INF] * (m + 1) for _ in range(n + 1)]
+    back = [[0] * (m + 1) for _ in range(n + 1)]
+    cost[0][0] = 0.0
+    for i in range(1, n + 1):
+        target = _strip(isolated[i - 1])
+        for j in range(1, m + 1):
+            for k in range(1, min(max_join, j) + 1):
+                if cost[i - 1][j - k] == INF:
+                    continue
+                cand = _strip("".join(parts[j - k : j]))
+                c = cost[i - 1][j - k] + 1 - difflib.SequenceMatcher(None, target, cand).ratio()
+                if c < cost[i][j]:
+                    cost[i][j], back[i][j] = c, k
+    if cost[n][m] == INF:
+        return isolated
+    out, j = [], m
+    for i in range(n, 0, -1):
+        k = back[i][j]
+        out.append("".join(parts[j - k : j]))
+        j -= k
+    return out[::-1]
 
 
 # Pieces num2words glues together. espeak mis-reads the glued forms (it voices

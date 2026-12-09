@@ -1,0 +1,14 @@
+{
+  "note": "Margins (nats; geminate: closure ratio) a competitor must win by. Written by `aloud eval-synthetic --write-thresholds`.",
+  "thresholds": {
+    "soft_hard_c": 0.5,
+    "soft_hard_g": 0.5,
+    "gli": 3.92,
+    "gn": 8.76,
+    "sc": 0.5,
+    "geminate": 0.61,
+    "z_voicing": 11.8,
+    "vowel": 7.33,
+    "other": 9.82
+  }
+}

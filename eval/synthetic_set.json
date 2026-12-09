@@ -1,0 +1,22 @@
+[
+  {"id": "cena", "text": "Stasera la cena è pronta alle otto.", "target": "cena", "wrong": "chena", "category": "soft_hard_c"},
+  {"id": "chiesa", "text": "La chiesa del paese è molto antica.", "target": "chiesa", "wrong": "ciesa", "category": "soft_hard_c"},
+  {"id": "amici", "text": "I miei amici abitano vicino al mare.", "target": "amici", "wrong": "amichi", "category": "soft_hard_c"},
+  {"id": "gelato", "text": "Mi piace molto il gelato al limone.", "target": "gelato", "wrong": "ghelato", "category": "soft_hard_g"},
+  {"id": "lunghi", "text": "I giorni d'estate sono lunghi e caldi.", "target": "lunghi", "wrong": "lungi", "category": "soft_hard_g"},
+  {"id": "figlio", "text": "Mio figlio studia all'università di Bologna.", "target": "figlio", "wrong": "filio", "category": "gli"},
+  {"id": "famiglia", "text": "La famiglia arriva domani mattina.", "target": "famiglia", "wrong": "familia", "category": "gli"},
+  {"id": "sogno", "text": "Ho fatto un sogno strano stanotte.", "target": "sogno", "wrong": "sonio", "category": "gn"},
+  {"id": "bagno", "text": "Il bagno è in fondo al corridoio.", "target": "bagno", "wrong": "bano", "category": "gn"},
+  {"id": "pesce", "text": "Il pesce del mercato era freschissimo.", "target": "pesce", "wrong": "pesche", "category": "sc"},
+  {"id": "schiena", "text": "Mi fa male la schiena da ieri sera.", "target": "schiena", "wrong": "sciena", "category": "sc"},
+  {"id": "palla", "text": "I bambini giocano con la palla nel parco.", "target": "palla", "wrong": "pala", "category": "geminate"},
+  {"id": "notte", "text": "Questa notte ho dormito poco.", "target": "notte", "wrong": "note", "category": "geminate"},
+  {"id": "fatto", "text": "Ho fatto colazione al bar con Marco.", "target": "fatto", "wrong": "fato", "category": "geminate"},
+  {"id": "casa", "text": "Abbiamo comprato una casa nuova in centro.", "target": "casa", "wrong": "cassa", "category": "geminate"},
+  {"id": "zero", "text": "La partita è finita zero a zero.", "target": "zero", "wrong_ipa": "tsˈɛro", "category": "z_voicing"},
+  {"id": "pizza", "text": "Stasera mangiamo una pizza margherita.", "target": "pizza", "wrong_ipa": "pˈiddza", "category": "z_voicing"},
+  {"id": "rosso", "text": "Ho bevuto un bicchiere di vino rosso.", "target": "rosso", "wrong": "russo", "category": "vowel"},
+  {"id": "sera", "text": "La sera usciamo sempre insieme.", "target": "sera", "wrong": "sira", "category": "vowel"},
+  {"id": "anno", "text": "Nel 1975 mia madre aveva 21 anni.", "target": "1975", "wrong": "millenovecentosessantacinque", "category": "number"}
+]

@@ -127,3 +127,28 @@ def greedy_decode(logp: np.ndarray, vocab: dict[str, int], blank: int) -> list[D
             out.append(Decoded(inv[int(k)], t, float(logp[t, k])))
         prev = k
     return out
+
+
+def ctc_loglik(logp: np.ndarray, seqs: list[list[int]], blank: int, chunk: int = 64) -> np.ndarray:
+    """Total CTC log-likelihood (sum over all paths) of each target sequence.
+
+    Uses torch's C++ CTC loss for speed; it is only a numeric routine, the
+    acoustic model itself stays behind PhonemeRecognizer.
+    """
+    import torch
+    import torch.nn.functional as F
+
+    lp = torch.from_numpy(np.ascontiguousarray(logp, dtype=np.float32))
+    T = lp.shape[0]
+    out = []
+    for i in range(0, len(seqs), chunk):
+        part = seqs[i : i + chunk]
+        B = len(part)
+        targets = torch.tensor([t for s in part for t in s], dtype=torch.long)
+        lens = torch.tensor([len(s) for s in part], dtype=torch.long)
+        loss = F.ctc_loss(
+            lp[:, None, :].expand(T, B, lp.shape[1]), targets, torch.full((B,), T, dtype=torch.long), lens,
+            blank=blank, reduction="none", zero_infinity=False,
+        )
+        out.append(-loss.numpy())
+    return np.concatenate(out) if out else np.zeros(0)

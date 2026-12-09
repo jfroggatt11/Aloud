@@ -35,6 +35,12 @@ class Analysis:
     substitutions: dict[str, str]
     variant_choice: dict[int, int] = field(default_factory=dict)  # token index -> variant used
     duration: float = 0.0
+    # Kept for scoring:
+    logp: np.ndarray | None = None
+    token_map: TokenMap | None = None
+    alignment: Alignment | None = None
+    decoded: list[Decoded] = field(default_factory=list)
+    audio: np.ndarray | None = None
 
 
 def _sentences(text: str, tokens: list[Token]) -> list[list[Token]]:
@@ -125,4 +131,4 @@ def analyse(text: str, audio: np.ndarray | str, rec: PhonemeRecognizer | None = 
                 [tm.tokens[k] for k in ks], heard, phone_spans,
             )
         )
-    return Analysis(tokens, results, tm.substitutions, choice, len(audio) / SAMPLE_RATE)
+    return Analysis(tokens, results, tm.substitutions, choice, len(audio) / SAMPLE_RATE, logp, tm, al, decoded, audio)

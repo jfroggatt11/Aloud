@@ -1,4 +1,10 @@
-"""Local reference speech with Piper (falls back to espeak-ng)."""
+"""Local speech synthesis: Piper voices, with espeak-ng as a fallback/extra voice.
+
+Voices: "paola" (Piper it_IT-paola-medium, default), "riccardo" (Piper
+it_IT-riccardo-x_low), "espeak" (espeak-ng's own Italian voice).
+Piper accepts raw IPA phonemes embedded as ``[[ ... ]]``; espeak-ng does not
+(it has its own phoneme notation), so phoneme-level input is Piper-only.
+"""
 
 from __future__ import annotations
 
@@ -12,6 +18,9 @@ from .config import PIPER_DIR, PIPER_VOICE
 
 log = logging.getLogger(__name__)
 
+PIPER_VOICES = {"paola": PIPER_VOICE, "riccardo": "it_IT-riccardo-x_low"}
+VOICES = (*PIPER_VOICES, "espeak")
+
 
 def ensure_voice(name: str = PIPER_VOICE) -> Path:
     model = PIPER_DIR / f"{name}.onnx"
@@ -23,22 +32,33 @@ def ensure_voice(name: str = PIPER_VOICE) -> Path:
     return model
 
 
-@lru_cache(maxsize=2)
-def _voice(name: str = PIPER_VOICE):
+@lru_cache(maxsize=4)
+def _piper(name: str):
     from piper_tts import PiperVoice
 
     return PiperVoice.load(str(ensure_voice(name)))
 
 
-def synthesize(text: str, out: str | Path, length_scale: float = 1.0) -> Path:
-    """Write a wav of `text`. Raw phonemes may be embedded as [[ ... ]]."""
+def _espeak(text: str, out: Path, speed: int = 150) -> None:
+    if "[[" in text:
+        raise ValueError("raw phoneme input is Piper-only")
+    subprocess.run(["espeak-ng", "-v", "it", "-s", str(speed), "-w", str(out), text], check=True)
+
+
+def synthesize(text: str, out: str | Path, voice: str = "paola", length_scale: float = 1.0) -> Path:
+    """Write a wav of `text`. Raw phonemes may be embedded as [[ ... ]] (Piper voices)."""
     out = Path(out)
+    if voice == "espeak":
+        _espeak(text, out, int(150 / length_scale))
+        return out
     try:
         from piper_tts import SynthesisConfig
 
         with wave.open(str(out), "wb") as wf:
-            _voice().synthesize_wav(text, wf, syn_config=SynthesisConfig(length_scale=length_scale))
+            _piper(PIPER_VOICES[voice]).synthesize_wav(text, wf, syn_config=SynthesisConfig(length_scale=length_scale))
     except Exception as e:  # noqa: BLE001 - any Piper failure: fall back
+        if "[[" in text:
+            raise
         log.warning("Piper failed (%s); using espeak-ng", e)
-        subprocess.run(["espeak-ng", "-v", "it", "-w", str(out), text], check=True)
+        _espeak(text, out)
     return out
