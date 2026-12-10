@@ -12,6 +12,10 @@ and numbers. Everything runs locally on CPU, with no cloud APIs.
 - **Milestone 4:** HTML report (clickable words, your audio next to a
   reference, syllables with the stress marked, explanations, offline
   dictionary), `aloud lookup`, and an optional local web page (`aloud serve`).
+- **After the first real recordings:** restarts are handled (the last try is
+  scored), "What you said" view, reference read sentence by sentence with
+  exact word cuts, two stress tiers with fix-it messages, labelling in the
+  report, and practice mode in `aloud serve`.
 
 ## Setup (macOS; Linux works the same with apt packages)
 
@@ -44,7 +48,8 @@ uv run aloud score --text passage.txt --audio take1.wav [--json out.json] [-v]
 uv run aloud score --image photo.jpg --audio take1.wav
 uv run aloud score --text passage.txt --audio take1.wav --html report.html [--reference riccardo|none]
 uv run aloud lookup capito                         # offline dictionary
-uv run aloud serve                                 # local web page: record in the browser → report
+uv run aloud serve                                 # local web page: record, label, practise
+uv run aloud rescore [--take NAME]                 # re-score saved takes with the current code
 uv run aloud eval-synthetic [--write-thresholds]   # synthetic error set → eval/results_sounds.md
 uv run aloud eval-stress [--fit]                   # moved-stress set → eval/results_stress.md
 uv run pytest
@@ -69,10 +74,19 @@ uv run aloud record --text eval/passages/p01_c_g.txt [--device "MacBook"]
 - **Silent takes.** If a take comes out silent, macOS has blocked the mic:
   allow your terminal/editor under System Settings → Privacy & Security →
   Microphone.
-- **Labelling.** Open `labels.json` and, for each word you got wrong, add
-  the categories to `sound_errors` and/or set `stress_wrong`, then set
-  `"labelled": true`. Leaving correct words alone is fine: correct readings
-  are what measure false alarms.
+- **Restarts are fine.** If you stumble, restart the word or the phrase:
+  only your last try is scored, and earlier tries show up struck through in
+  the report's "What you said" tab.
+- **Labelling.** Open the take in `aloud serve` (or its `report.html`), click
+  each word you know you got wrong and mark "✗ sound" (pick the category)
+  and/or "✗ stress"; "✓ fine" confirms a word Aloud flagged was actually
+  right. **Save labels** writes `labels.json` (from a plain `report.html` it
+  downloads one to put in the take's folder). You can still edit
+  `labels.json` by hand: add categories to `sound_errors`, set
+  `stress_wrong`, then `"labelled": true`.
+- **Practice.** In `aloud serve`, a take's "Practise these" goes through each
+  flagged word (reference, slow reference, your try, record, re-check until
+  it passes) and then the whole sentence it's in.
 - **Accuracy.** `uv run aloud eval-recordings` scores every labelled take
   with the current settings and compares the result with your labels.
 
@@ -105,7 +119,13 @@ numbers, dates, z/s, everyday speech, written accents, a story.
    protocol (`vocab`, `blank_id`, `frame_rate`, `emissions()`), so a
    quantised or ONNX model can be swapped in.
 4. **Alignment** (`align.py`). CTC Viterbi forced alignment in numpy, plus
-   greedy free decoding. Long consonants keep espeak's own spelling (`tː` vs
+   greedy free decoding. The path may also jump from inside a word back to
+   the start of the same or an earlier word (up to 6 back, at a fixed
+   log-probability cost): a reader restarting. Frames of restarted tries are
+   left out of scoring and shown in the report. On the 30 synthetic passages
+   no restart is ever taken; on the first 12 real takes every repeat found
+   was a real one. Word start/end times are then moved from the CTC spikes
+   to the nearest pause or energy valley (`pipeline._refine_bounds`). Long consonants keep espeak's own spelling (`tː` vs
    `ll`), since that's what the model was trained on. espeak symbols with no
    model token are mapped to the nearest equivalent (`dz` → `d z`) and listed
    in the output.
@@ -156,9 +176,20 @@ numbers, dates, z/s, everyday speech, written accents, a story.
    - Prominence is a weighted sum with corrections for the last syllable.
      The weights are fitted on correct speech by a conditional logit,
      stored in `src/aloud/stress_config.json`, and editable by hand.
-   - The most prominent syllable is compared with the accepted positions. A
-     word is flagged only if a wrong syllable wins by more than `threshold`;
-     smaller wins are reported as "unsure" (`?` in the terminal).
+   - The most prominent syllable is compared with the accepted positions.
+     If a wrong syllable wins by more than `threshold` (1.5) the word is
+     flagged as **wrong stress**; by more than `listen_threshold` (0.5) it is
+     marked **listen to this**. The report says what to do ("Put the stress
+     on rì: li-bre-RÌ-a. You stressed LI"). Both cutoffs were set by hand on
+     the first real takes; `aloud eval-recordings` prints a cutoff sweep from
+     your labels to retune them.
+   - **Cross-check on the reference.** The same measurement is run on Piper
+     readings of the passage (*paola* and *riccardo*), whose stress is known
+     to be right. If it picks the wrong syllable on both, it can't be trusted
+     for that word, and the verdict becomes **unclear: compare by ear**
+     instead of a guess. On the first 12 takes that's about 8% of checked
+     words, mostly final-stress words (*caffè*, *ordinò*, *passerò*). One
+     voice failing alone doesn't count: *paola* stresses some words weakly.
 
 7. **Report** (`report_html.py`, `syllables.py`, `dictionary.py`). One
    self-contained HTML file with no network access: the recording and the
@@ -175,10 +206,16 @@ numbers, dates, z/s, everyday speech, written accents, a story.
      - the stress check with each syllable's prominence;
      - the Wiktionary entry, including the lemma for inflected forms
        (*capito* → *capire*, *capitare*).
-   - **▶ You** plays your word: an exact cut of the recording, using Web
-     Audio. **▶ Reference** plays Piper reading the word from Aloud's
-     expected phonemes, so it uses the lexicon's stress, not Piper's guess.
-     Both can be played at 0.75× or 0.6×.
+   - **▶ You** plays your word, cut at the refined boundaries.
+     **▶ Reference** plays Piper saying the word on its own;
+     **▶ Reference in the sentence** cuts it from the reference reading.
+     Whole sentences can be compared too. Everything plays at 1×, 0.75× or
+     0.6×.
+   - The reference (`reference.py`) is read clause by clause with Piper's
+     punctuation and real pauses, every word given as Aloud's expected
+     phonemes (so it has the stress Aloud checks for). The Piper voice is
+     patched once (`onnx`) to output phoneme durations, which gives exact
+     word positions in the reference.
    - The syllable split follows the expected pronunciation. It agrees with
      Wiktionary's hyphenation for 96.8% of 20,000 words. The rest are mostly
      hiatus words like *ri-en-tro*, which the stress check's glide rule counts

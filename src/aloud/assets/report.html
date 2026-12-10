@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aloud – __TITLE__</title>
+<style>
+  :root {
+    --ink: #1d1d1f; --muted: #6e6e73; --line: #e3e3e8; --bg: #fafafa; --card: #fff;
+    --err: #c62828; --err-bg: #fdecea; --info: #1565c0; --info-bg: #e8f0fb;
+    --stress: #e65100; --stress-bg: #fff3e0; --ok: #2e7d32; --ok-bg: #e8f5e9; --hl: #fff59d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink: #f2f2f2; --muted: #a1a1a6; --line: #38383c; --bg: #161618; --card: #1f1f22;
+      --err: #ff6b6b; --err-bg: #3a1f1f; --info: #6ea8ff; --info-bg: #1d2a3d;
+      --stress: #ffab40; --stress-bg: #3a2a15; --ok: #66bb6a; --ok-bg: #1d301f; --hl: #5c5200; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+         color: var(--ink); background: var(--bg); }
+  header { padding: 20px 28px 12px; border-bottom: 1px solid var(--line); background: var(--card); }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 0 0 8px; }
+  .sub, .muted { color: var(--muted); font-size: 14px; }
+  .players { display: flex; flex-wrap: wrap; gap: 18px; margin-top: 12px; align-items: flex-end; }
+  .players label { font-size: 13px; color: var(--muted); display: block; }
+  audio { height: 34px; }
+  main { display: grid; grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr); gap: 24px; padding: 24px 28px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px; margin-bottom: 20px; }
+  .tabs { display: flex; gap: 4px; margin: -6px 0 14px; }
+  .tabs button { border-radius: 8px; }
+  .tabs button.on { background: var(--ink); color: var(--card); border-color: var(--ink); }
+  #passage, #said { font-size: 21px; line-height: 2.2; white-space: pre-wrap; }
+  #said { white-space: normal; }
+  .w { cursor: pointer; border-radius: 4px; padding: 1px 2px; border-bottom: 2px solid transparent; }
+  .w:hover { background: var(--line); }
+  .w.error { color: var(--err); background: var(--err-bg); border-bottom-color: var(--err); }
+  .w.stress { color: var(--stress); background: var(--stress-bg); border-bottom-color: var(--stress); }
+  .w.listen { border-bottom: 2px dashed var(--stress); }
+  .showinfo .w.info { border-bottom: 2px dotted var(--info); }
+  .w.sel { outline: 2px solid var(--ink); }
+  .w.now { background: var(--hl); }
+  .w sup { font-size: 12px; color: var(--muted); margin-left: 1px; }
+  .w .lab { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-left: 2px; vertical-align: super; }
+  .w .lab.bad { background: var(--err); } .w .lab.good { background: var(--ok); }
+  .try { color: var(--muted); text-decoration: line-through; cursor: pointer; font-size: 17px; font-family: "Charis SIL", "Lucida Grande", serif; }
+  .try:hover { color: var(--ink); }
+  .pause { color: var(--muted); font-size: 13px; padding: 0 4px; }
+  .sbreak { display: block; height: 6px; }
+  .legend { margin-top: 16px; font-size: 13px; color: var(--muted); display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+  .legend .k { padding: 0 4px; border-radius: 3px; }
+  #issues ul { margin: 0; padding-left: 18px; }
+  #issues li { cursor: pointer; margin: 3px 0; }
+  #issues li:hover { text-decoration: underline; }
+  #detail { position: sticky; top: 16px; align-self: start; max-height: calc(100vh - 32px); overflow-y: auto; }
+  .big { font-size: 34px; font-weight: 600; letter-spacing: .5px; }
+  .big .st { color: var(--stress); text-decoration: underline; text-underline-offset: 6px; }
+  .alts { color: var(--muted); font-size: 14px; }
+  .ipa { font-family: "Charis SIL", "Doulos SIL", "Gentium Plus", "Lucida Grande", serif; }
+  .row { margin: 8px 0; }
+  .row b { display: inline-block; min-width: 82px; color: var(--muted); font-weight: 500; font-size: 14px; }
+  button { font: inherit; font-size: 14px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line);
+           background: var(--bg); color: var(--ink); cursor: pointer; margin: 4px 6px 4px 0; }
+  button:hover { border-color: var(--muted); }
+  button:disabled { opacity: .4; cursor: default; }
+  button.primary { background: var(--ink); color: var(--card); border-color: var(--ink); }
+  button.rec { background: var(--err); color: #fff; border-color: var(--err); }
+  button.toggle.on { background: var(--err-bg); border-color: var(--err); color: var(--err); }
+  button.toggle.good.on { background: var(--ok-bg); border-color: var(--ok); color: var(--ok); }
+  .f { border-left: 3px solid var(--err); padding: 4px 10px; margin: 8px 0; background: var(--err-bg); border-radius: 0 6px 6px 0; }
+  .f.info { border-color: var(--info); background: var(--info-bg); }
+  .f.stress { border-color: var(--stress); background: var(--stress-bg); }
+  .f.ok { border-color: var(--ok); background: transparent; }
+  .f .cat { font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); }
+  .bars { display: flex; gap: 6px; align-items: flex-end; height: 46px; margin: 6px 0 2px; }
+  .bars div { flex: 1; background: var(--line); border-radius: 3px 3px 0 0; min-height: 3px; }
+  .bars div.exp { background: var(--ok); }
+  .bars div.heard { background: var(--stress); }
+  .barlab { display: flex; gap: 6px; font-size: 12px; color: var(--muted); }
+  .barlab span { flex: 1; text-align: center; }
+  .dict { font-size: 14px; }
+  .dict .pos { font-style: italic; color: var(--muted); }
+  .dict ol { margin: 2px 0 8px; padding-left: 20px; }
+  .labelbox { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 10px; }
+  .labelbox select { font: inherit; font-size: 14px; }
+  #labelbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  footer { padding: 0 28px 28px; color: var(--muted); font-size: 13px; max-width: 900px; }
+  /* practice */
+  #practice { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; align-items: center; justify-content: center; z-index: 10; }
+  #practice.open { display: flex; }
+  #practice .panel { background: var(--card); border-radius: 16px; padding: 26px 30px; width: min(680px, 94vw); max-height: 92vh; overflow-y: auto; }
+  #practice .step { color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: .6px; }
+  #practice .sent { font-size: 22px; line-height: 1.9; margin: 10px 0; }
+  #practice .sent .tgt { text-decoration: underline; text-underline-offset: 5px; text-decoration-color: var(--stress); }
+  .result { margin-top: 12px; }
+  .meter { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; width: 160px; display: inline-block; vertical-align: middle; }
+  .meter div { height: 100%; width: 0; background: var(--ok); }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title"></h1>
+  <div class="sub" id="summary"></div>
+  <div class="players">
+    <div><label>Your reading</label><audio id="mine" controls preload="auto"></audio></div>
+    <div id="refbox"><label>Reference (synthetic voice)</label><audio id="refall" controls preload="auto"></audio></div>
+    <div><label>Speed</label>
+      <button data-rate="1" class="rate">1×</button><button data-rate="0.75" class="rate">0.75×</button><button data-rate="0.6" class="rate">0.6×</button></div>
+  </div>
+</header>
+<main>
+  <section>
+    <div class="card">
+      <div class="tabs"><button id="tab-text" class="on">Passage</button><button id="tab-said">What you said</button></div>
+      <div id="passage"></div>
+      <div id="said" hidden></div>
+      <div class="legend">
+        <span><span class="k w error">word</span> sound mistake</span>
+        <span><span class="k w stress">word</span> wrong stress</span>
+        <span><span class="k w listen">word</span> stress: listen to this</span>
+        <span><span class="w"><sup>↺</sup></span> you restarted (last try scored)</span>
+        <label><input type="checkbox" id="showinfo"> underline <span class="k" style="border-bottom:2px dotted var(--info)">regional variants</span></label>
+      </div>
+    </div>
+    <div class="card" id="issues"></div>
+    <div class="card">
+      <div id="labelbar">
+        <h2 style="margin:0">Your labels</h2>
+        <span class="muted" id="labelcount"></span>
+        <button id="savelabels">Save labels</button>
+        <span class="muted" id="labelmsg"></span>
+      </div>
+      <div class="muted" style="margin-top:6px">Mark words you know you got wrong (and words Aloud flagged wrongly as fine) in the word panel. This is how Aloud gets tuned to your voice.</div>
+    </div>
+  </section>
+  <aside class="card" id="detail"><p class="muted">Click a word in the passage.</p></aside>
+</main>
+<footer>
+  Sounds are scored with a phoneme recogniser and forced alignment. The stress check compares how long, loud and
+  high each syllable is; “listen to this” means another syllable stood out, but not by much. Open/closed e and o,
+  voicing of s between vowels and raddoppiamento sintattico vary by region and are not counted as mistakes. When
+  you restart a word or phrase, only your last try is scored. Everything ran on this computer.
+</footer>
+<div id="practice"><div class="panel" id="ppanel"></div></div>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+/*__RECORDER__*/
+</script>
+<script>
+(() => {
+  const D = JSON.parse(document.getElementById("data").textContent);
+  const SERVED = __SERVED__;
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+  const W = D.words;
+  let rate = 1;
+
+  const isError = (w) => w.verdict === "error";
+  const stressV = (w) => w.stress.verdict;
+  const needsWork = (w) => isError(w) || stressV(w) === "wrong" || stressV(w) === "listen";
+
+  $("title").textContent = D.title;
+  const nErr = W.filter(isError).length, nSt = W.filter((w) => stressV(w) === "wrong").length;
+  const nListen = W.filter((w) => stressV(w) === "listen" && !isError(w)).length;
+  const nRestart = W.filter((w) => w.attempts.length).length;
+  $("summary").textContent = [
+    `${D.duration.toFixed(1)} s`, `${W.length} words`,
+    nErr ? `${nErr} sound mistake${nErr > 1 ? "s" : ""}` : "no sound mistakes",
+    nSt ? `${nSt} wrong stress` : null, nListen ? `${nListen} to listen to` : null,
+    nRestart ? `${nRestart} restarted` : null, D.generated,
+  ].filter(Boolean).join(" · ");
+  if (D.audio) $("mine").src = D.audio; else $("mine").parentElement.style.display = "none";
+  if (D.reference) $("refall").src = D.reference; else $("refbox").style.display = "none";
+  $("showinfo").onchange = (e) => document.body.classList.toggle("showinfo", e.target.checked);
+
+  // ------------------------------------------------------------ audio
+  let ctx = null;
+  const buffers = {};
+  async function buffer(which) {
+    const uri = which === "mine" ? D.audio : D.reference;
+    if (!uri) return null;
+    ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+    if (!buffers[which]) {
+      const bytes = Uint8Array.from(atob(uri.split(",")[1]), (c) => c.charCodeAt(0));
+      buffers[which] = await ctx.decodeAudioData(bytes.buffer);
+    }
+    return buffers[which];
+  }
+  let current = null, el = null, timer = null;
+  function stopAll() {
+    if (current) { try { current.stop(); } catch (e) {} current = null; }
+    if (el) { el.pause(); el = null; }
+    clearTimeout(timer);
+    for (const a of [$("mine"), $("refall")]) if (!a.paused && a.dataset.seg) { a.pause(); delete a.dataset.seg; }
+  }
+  // Play [a, b] s of "mine" or "ref". At 1× through Web Audio (sample-exact); slower through the
+  // <audio> element, which keeps the pitch.
+  async function playSeg(which, a, b, pad = 0.04) {
+    stopAll();
+    a = Math.max(0, a - pad); b = b + pad;
+    if (rate === 1) {
+      const buf = await buffer(which);
+      if (!buf) return;
+      if (ctx.state === "suspended") await ctx.resume();
+      const src = ctx.createBufferSource();
+      src.buffer = buf; src.connect(ctx.destination);
+      src.start(0, a, Math.min(buf.duration, b) - a);
+      current = src;
+    } else {
+      const a_el = which === "mine" ? $("mine") : $("refall");
+      a_el.preservesPitch = true; a_el.playbackRate = rate; a_el.currentTime = a; a_el.dataset.seg = "1";
+      await a_el.play();
+      timer = setTimeout(() => { a_el.pause(); delete a_el.dataset.seg; }, (b - a) / rate * 1000);
+    }
+  }
+  function playIsolated(key) {
+    stopAll();
+    if (!D.refs[key]) return;
+    el = new Audio(D.refs[key]);
+    el.preservesPitch = true; el.playbackRate = rate; el.play();
+  }
+  async function playBlob(blob) {
+    stopAll();
+    el = new Audio(URL.createObjectURL(blob)); el.playbackRate = rate; el.preservesPitch = true; el.play();
+  }
+  for (const b of document.querySelectorAll(".rate")) {
+    b.onclick = () => {
+      rate = +b.dataset.rate;
+      for (const a of [$("mine"), $("refall")]) { a.preservesPitch = true; a.playbackRate = rate; }
+      for (const o of document.querySelectorAll(".rate")) o.disabled = o === b;
+    };
+    if (b.dataset.rate === "1") b.disabled = true;
+  }
+
+  // ------------------------------------------------------------ labels
+  const LKEY = "aloud-labels:" + (D.take || D.title);
+  const labels = {};
+  for (const w of W) labels[w.i] = {sound_errors: [], stress_wrong: false, skip: false, ok: false};
+  const saved = D.labels && D.labels.words ? D.labels.words : JSON.parse(localStorage.getItem(LKEY) || "null");
+  if (saved) for (const l of saved) if (labels[l.i]) Object.assign(labels[l.i], l);
+  const labelled = (i) => labels[i].sound_errors.length || labels[i].stress_wrong || labels[i].skip || labels[i].ok;
+  function labelsJson() {
+    return {
+      labelled: true, passage: D.text, notes: "",
+      words: W.map((w) => ({i: w.i, token: D.tokens.find((t) => t.i === w.token).text, word: w.text,
+        sound_errors: labels[w.i].sound_errors, stress_wrong: labels[w.i].stress_wrong, skip: labels[w.i].skip,
+        ok: labels[w.i].ok})),
+    };
+  }
+  function labelsChanged() {
+    localStorage.setItem(LKEY, JSON.stringify(labelsJson().words));
+    const bad = W.filter((w) => labels[w.i].sound_errors.length || labels[w.i].stress_wrong).length;
+    const good = W.filter((w) => labels[w.i].ok).length;
+    $("labelcount").textContent = `${bad} marked wrong · ${good} confirmed fine`;
+    $("labelmsg").textContent = "";
+    paintTokens();
+  }
+  $("savelabels").onclick = async () => {
+    const body = JSON.stringify(labelsJson(), null, 2);
+    if (SERVED && D.take) {
+      const r = await fetch(`/takes/${encodeURIComponent(D.take)}/labels`, {method: "POST", headers: {"Content-Type": "application/json"}, body});
+      $("labelmsg").textContent = r.ok ? "Saved to the take's labels.json." : "Saving failed: " + (await r.text());
+    } else {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([body], {type: "application/json"}));
+      a.download = "labels.json"; a.click();
+      $("labelmsg").textContent = "Downloaded labels.json: put it in the take's folder (replacing the old one).";
+    }
+  };
+
+  // ------------------------------------------------------------ passage
+  const tokEls = {}, wordTok = {};
+  const tokClass = (t) => {
+    const ws = t.words.map((i) => W[i]);
+    if (ws.some(isError)) return "error";
+    if (ws.some((w) => stressV(w) === "wrong")) return "stress";
+    if (ws.some((w) => stressV(w) === "listen")) return "listen";
+    if (ws.some((w) => w.verdict === "info")) return "info";
+    return "";
+  };
+  function paintTokens() {
+    for (const t of D.tokens) {
+      const s = tokEls[t.i];
+      if (!s) continue;
+      const sel = s.classList.contains("sel");
+      s.className = "w " + tokClass(t) + (sel ? " sel" : "");
+      let h = esc(D.text.slice(t.start, t.end));
+      if (t.words.some((i) => W[i].attempts.length)) h += "<sup>↺</sup>";
+      const bad = t.words.some((i) => labels[i].sound_errors.length || labels[i].stress_wrong);
+      const good = !bad && t.words.every((i) => labels[i].ok);
+      if (bad || good) h += `<span class="lab ${bad ? "bad" : "good"}" title="your label"></span>`;
+      s.innerHTML = h;
+    }
+  }
+  let pos = 0;
+  for (const t of D.tokens) {
+    $("passage").appendChild(document.createTextNode(D.text.slice(pos, t.start)));
+    const s = document.createElement("span");
+    s.onclick = () => select(t.i);
+    $("passage").appendChild(s);
+    tokEls[t.i] = s;
+    for (const i of t.words) wordTok[i] = t.i;
+    pos = t.end;
+  }
+  $("passage").appendChild(document.createTextNode(D.text.slice(pos)));
+  paintTokens();
+
+  // ------------------------------------------------------------ what you said
+  function renderSaid() {
+    const ev = [];
+    for (const w of W) {
+      for (const a of w.attempts) ev.push({t: a.start, end: a.end, kind: "try", w, a});
+      ev.push({t: w.start, end: w.end, kind: "word", w});
+    }
+    ev.sort((x, y) => x.t - y.t);
+    let h = "", last = null, sent = null;
+    for (const e of ev) {
+      if (last !== null && e.t - last > 0.7) h += `<span class="pause">⏸ ${(e.t - last).toFixed(1)} s</span> `;
+      if (e.kind === "word" && sent !== null && e.w.sentence !== sent) h += `<span class="sbreak"></span>`;
+      if (e.kind === "word") {
+        sent = e.w.sentence;
+        const t = D.tokens.find((t) => t.i === e.w.token);
+        const cls = isError(e.w) ? "error" : stressV(e.w) === "wrong" ? "stress" : stressV(e.w) === "listen" ? "listen" : "";
+        h += `<span class="w ${cls}" data-t="${t.i}">${esc(e.w.text)}</span> `;
+      } else {
+        h += `<span class="try" data-a="${e.a.start}" data-b="${e.a.end}" title="a try you restarted: click to play">${esc(e.a.heard || "…")}</span> <sup>↺</sup> `;
+      }
+      last = Math.max(last ?? 0, e.end);
+    }
+    $("said").innerHTML = h + `<p class="muted" style="font-size:14px;line-height:1.5">Words in time order, as aligned to your recording. ` +
+      `Struck-through: what the recogniser heard in a try you restarted (click to play it). ⏸ marks pauses longer than 0.7 s.</p>`;
+    for (const s of $("said").querySelectorAll("[data-t]")) s.onclick = () => select(+s.dataset.t);
+    for (const s of $("said").querySelectorAll(".try")) s.onclick = () => playSeg("mine", +s.dataset.a, +s.dataset.b);
+  }
+  renderSaid();
+  $("tab-text").onclick = () => { $("passage").hidden = false; $("said").hidden = true; $("tab-text").classList.add("on"); $("tab-said").classList.remove("on"); };
+  $("tab-said").onclick = () => { $("passage").hidden = true; $("said").hidden = false; $("tab-said").classList.add("on"); $("tab-text").classList.remove("on"); };
+
+  // ------------------------------------------------------------ to work on
+  const issues = [];
+  for (const w of W) {
+    for (const f of w.findings) if (f.severity === "error") issues.push([w, f.name, 0]);
+    if (stressV(w) === "wrong") issues.push([w, "stress", 1]);
+    else if (stressV(w) === "listen") issues.push([w, "stress (listen)", 2]);
+  }
+  issues.sort((a, b) => a[2] - b[2] || a[0].i - b[0].i);
+  $("issues").innerHTML = "<h2>To work on</h2>" + (issues.length
+    ? (SERVED ? `<button class="primary" id="startpractice">Practise these</button>` : "") +
+      "<ul>" + issues.map(([w, n]) => `<li data-w="${w.i}">${esc(w.text)} <span class="muted">— ${esc(n)}</span></li>`).join("") + "</ul>" +
+      (SERVED ? "" : `<p class="muted">Open this take from <b>aloud serve</b> to practise these words.</p>`)
+    : '<p class="muted">Nothing flagged. Well read!</p>');
+  for (const li of $("issues").querySelectorAll("li")) li.onclick = () => select(wordTok[+li.dataset.w]);
+
+  // ------------------------------------------------------------ karaoke
+  let lit = null;
+  function tick() {
+    const t = $("mine").currentTime;
+    const w = W.find((w) => t >= w.start && t < w.end);
+    const e = w ? tokEls[wordTok[w.i]] : null;
+    if (e !== lit) { if (lit) lit.classList.remove("now"); if (e) e.classList.add("now"); lit = e; }
+    if (!$("mine").paused) requestAnimationFrame(tick);
+  }
+  $("mine").addEventListener("play", () => requestAnimationFrame(tick));
+  $("mine").addEventListener("pause", () => { if (lit) lit.classList.remove("now"); lit = null; });
+
+  // ------------------------------------------------------------ word panel
+  let selected = null;
+  function select(ti) {
+    if (selected !== null && tokEls[selected]) tokEls[selected].classList.remove("sel");
+    selected = ti;
+    tokEls[ti].classList.add("sel");
+    const t = D.tokens.find((t) => t.i === ti);
+    const ws = t.words.map((i) => W[i]);
+    let h = "";
+    if (t.kind === "number") h += `<p class="muted">“${esc(t.text)}” read as: <b>${esc(ws.map((w) => w.text).join(" "))}</b></p>`;
+    for (const w of ws) h += wordHtml(w);
+    $("detail").innerHTML = h;
+    wire($("detail"));
+    if (window.innerWidth < 900) $("detail").scrollIntoView({behavior: "smooth"});
+  }
+  function syllHtml(w) {
+    return w.syllables.map((s, k) => k === w.stressed && w.syllables.length > 1 ? `<span class="st">${esc(s)}</span>` : esc(s)).join("-");
+  }
+  function stressHtml(w) {
+    const st = w.stress;
+    if (!st.checked) return st.message ? `<div class="muted">Stress: ${esc(st.message)}</div>` : "";
+    if (st.verdict === "unclear")
+      return `<div class="f info"><div class="cat">stress: compare by ear</div>${esc(st.message)}</div>`;
+    const cls = st.verdict === "wrong" ? "stress" : st.verdict === "listen" ? "stress" : "ok";
+    const title = st.verdict === "listen" ? "stress: listen to this" : "stress";
+    let h = `<div class="f ${cls}"><div class="cat">${title}</div>${esc(st.message)}`;
+    if (st.prominence) {
+      const lo = Math.min(...st.prominence), hi = Math.max(...st.prominence), span = (hi - lo) || 1;
+      const bad = st.verdict === "wrong" || st.verdict === "listen";
+      h += `<div class="bars">` + st.prominence.map((p, k) =>
+        `<div class="${k === w.stressed ? "exp" : ""} ${bad && k === st.heard_index && k !== w.stressed ? "heard" : ""}" ` +
+        `style="height:${10 + 90 * (p - lo) / span}%" title="prominence ${p}"></div>`).join("") + `</div>`;
+      h += `<div class="barlab">` + w.syllables.map((s) => `<span>${esc(s)}</span>`).join("") + `</div>`;
+      h += `<div class="muted">How much each syllable stood out (length, loudness, pitch). Green: where the stress belongs` +
+           (bad ? "; orange: the one that stood out." : ".") + `</div>`;
+    }
+    return h + `</div>`;
+  }
+  function wordHtml(w) {
+    let h = `<div style="margin-bottom:18px" data-word="${w.i}"><div class="big">${syllHtml(w)}</div>`;
+    if (w.alternatives.length) h += `<div class="alts">also correct: ${w.alternatives.map(esc).join(", ")}</div>`;
+    h += `<div class="row"><button data-play="mine-word">▶ You</button>` +
+         `<button data-play="ref-word" ${D.refs[w.ref] ? "" : "disabled"}>▶ Reference</button>` +
+         `<button data-play="ref-ctx" ${w.ref_ctx ? "" : "disabled"}>▶ Reference in the sentence</button></div>`;
+    const s = D.sentences[w.sentence];
+    if (s) h += `<div class="row"><span class="muted">Sentence:</span> <button data-play="mine-sent">▶ You</button>` +
+                `<button data-play="ref-sent" ${s.ref ? "" : "disabled"}>▶ Reference</button></div>`;
+    h += `<div class="row"><b>expected</b><span class="ipa">/${esc(w.ipa)}/</span></div>`;
+    h += `<div class="row"><b>heard</b><span class="ipa">[${esc(w.heard || "–")}]</span></div>`;
+    if (w.attempts.length) {
+      h += `<div class="f info"><div class="cat">you restarted</div>Earlier ${w.attempts.length > 1 ? "tries" : "try"} (not scored): ` +
+           w.attempts.map((a, k) => `<button data-try="${k}">▶ [${esc(a.heard || "…")}]</button>`).join("") + `</div>`;
+    }
+    if (!w.findings.length && !["wrong", "listen"].includes(stressV(w)))
+      h += `<div class="f ok">No problems found${stressV(w) === "ok" ? ", stress included" : ""}.</div>`;
+    for (const f of w.findings)
+      h += `<div class="f ${f.severity === "info" ? "info" : ""}"><div class="cat">${esc(f.name)}</div>${esc(f.message)}</div>`;
+    h += stressHtml(w);
+    // labels
+    const L = labels[w.i];
+    const defCat = (w.findings.find((f) => f.severity === "error") || {}).category || "other";
+    h += `<div class="labelbox"><span class="muted">Your label:</span> ` +
+         `<button class="toggle good ${L.ok ? "on" : ""}" data-lab="ok">✓ fine</button>` +
+         `<button class="toggle ${L.sound_errors.length ? "on" : ""}" data-lab="sound">✗ sound</button>` +
+         `<select data-lab="cat">${D.categories.map((c) => `<option value="${c}" ${(L.sound_errors[0] || defCat) === c ? "selected" : ""}>${esc(c === "other" ? "other" : D.category_names[c])}</option>`).join("")}</select> ` +
+         `<button class="toggle ${L.stress_wrong ? "on" : ""}" data-lab="stress">✗ stress</button>` +
+         `<button class="toggle ${L.skip ? "on" : ""}" data-lab="skip">skip</button></div>`;
+    const entries = w.dict ? D.dictionary[w.dict] || [] : [];
+    if (entries.length) {
+      h += `<div class="dict"><h2 style="margin-top:14px">Dictionary <span class="muted">(Wiktionary)</span></h2>`;
+      for (const e of entries.slice(0, 4)) {
+        h += `<div><b>${esc(e.word)}</b> <span class="pos">${esc(e.pos)}</span>` +
+             (e.hyphenation.length ? ` · ${esc(e.hyphenation.join(", "))}` : "") +
+             (e.ipa.length ? ` · <span class="ipa">${esc(e.ipa.join(", "))}</span>` : "") +
+             `<ol>${e.glosses.slice(0, 4).map((g) => `<li>${esc(g)}</li>`).join("")}</ol>`;
+        for (const [lemma, gl] of Object.entries(e.lemma_glosses || {}))
+          h += `<div class="muted" style="margin:-4px 0 8px 20px"><b>${esc(lemma)}</b>: ${gl.slice(0, 3).map(esc).join("; ")}</div>`;
+        h += `</div>`;
+      }
+      h += `</div>`;
+    } else if (w.dict) h += `<div class="muted">Not in the offline dictionary.</div>`;
+    for (const n of w.notes) h += `<div class="muted">${esc(n)}</div>`;
+    return h + "</div>";
+  }
+  function wire(root) {
+    for (const box of root.querySelectorAll("[data-word]")) {
+      const w = W[+box.dataset.word], s = D.sentences[w.sentence];
+      for (const b of box.querySelectorAll("[data-play]")) b.onclick = () => ({
+        "mine-word": () => playSeg("mine", w.start, w.end),
+        "ref-word": () => playIsolated(w.ref),
+        "ref-ctx": () => playSeg("ref", w.ref_ctx[0], w.ref_ctx[1], 0.03),
+        "mine-sent": () => playSeg("mine", s.mine[0], s.mine[1], 0.1),
+        "ref-sent": () => playSeg("ref", s.ref[0], s.ref[1], 0),
+      })[b.dataset.play]();
+      for (const b of box.querySelectorAll("[data-try]")) b.onclick = () => { const a = w.attempts[+b.dataset.try]; playSeg("mine", a.start, a.end); };
+      const L = labels[w.i], cat = box.querySelector("select[data-lab=cat]");
+      for (const b of box.querySelectorAll("button[data-lab]")) b.onclick = () => {
+        const k = b.dataset.lab;
+        if (k === "ok") { L.ok = !L.ok; if (L.ok) { L.sound_errors = []; L.stress_wrong = false; L.skip = false; } }
+        if (k === "sound") { L.sound_errors = L.sound_errors.length ? [] : [cat.value]; if (L.sound_errors.length) L.ok = false; }
+        if (k === "stress") { L.stress_wrong = !L.stress_wrong; if (L.stress_wrong) L.ok = false; }
+        if (k === "skip") { L.skip = !L.skip; if (L.skip) L.ok = false; }
+        labelsChanged(); select(selected);
+      };
+      if (cat) cat.onchange = () => { if (L.sound_errors.length) { L.sound_errors = [cat.value]; labelsChanged(); } };
+    }
+  }
+  labelsChanged();
+  if (SERVED && D.take) {  // the saved labels.json is newer than the copy baked into this page
+    fetch(`/takes/${encodeURIComponent(D.take)}/labels`).then((r) => r.json()).then((L) => {
+      if (!L || !L.labelled || !L.words) return;
+      for (const l of L.words) if (labels[l.i]) Object.assign(labels[l.i], l);
+      labelsChanged();
+      if (selected !== null) select(selected);
+    }).catch(() => {});
+  }
+
+  // ------------------------------------------------------------ practice (only via `aloud serve`)
+  const P = {queue: [], k: 0, rec: null, blob: null};
+  function buildQueue() {
+    const q = [];
+    for (let si = 0; si < D.sentences.length; si++) {
+      const ws = D.sentences[si].words.map((i) => W[i]).filter(needsWork);
+      if (!ws.length) continue;
+      for (const w of ws) q.push({kind: "word", w, si});
+      q.push({kind: "sentence", si, targets: ws.map((w) => w.i)});
+    }
+    return q;
+  }
+  function openPractice() {
+    P.queue = buildQueue(); P.k = 0;
+    $("practice").classList.add("open");
+    renderStep();
+  }
+  function closePractice() { $("practice").classList.remove("open"); stopAll(); }
+  function renderStep(result) {
+    const step = P.queue[P.k];
+    if (!step) {
+      $("ppanel").innerHTML = `<div class="step">done</div><h2 style="font-size:22px">That's everything on the list.</h2>` +
+        `<p class="muted">Record the whole passage again when you're ready, to see how it went.</p><button class="primary" id="pclose">Close</button>`;
+      $("pclose").onclick = closePractice;
+      return;
+    }
+    const n = P.queue.length;
+    let h = `<div class="step">${P.k + 1} / ${n} · ${step.kind === "word" ? "practise the word" : "now the whole sentence"}</div>`;
+    if (step.kind === "word") {
+      const w = step.w;
+      h += `<div class="big" style="margin:8px 0">${syllHtml(w)}</div>`;
+      for (const f of w.findings.filter((f) => f.severity === "error")) h += `<div class="f">${esc(f.message)}</div>`;
+      if (["wrong", "listen"].includes(stressV(w))) h += `<div class="f stress">${esc(w.stress.message)}</div>`;
+      h += `<div class="row"><button data-p="ref">▶ Reference</button><button data-p="slow">▶ Slowly</button><button data-p="orig">▶ Your first try</button></div>`;
+    } else {
+      const s = D.sentences[step.si];
+      let txt = esc(s.text);
+      for (const i of step.targets) txt = txt.replace(esc(W[i].text), (m) => `<span class="tgt">${m}</span>`);
+      h += `<div class="sent">${txt}</div>`;
+      h += `<div class="row"><button data-p="ref">▶ Reference</button><button data-p="slow">▶ Slowly</button><button data-p="orig">▶ Your first try</button></div>`;
+    }
+    h += `<div class="row"><button class="primary" id="precord">● Record</button> <span class="meter"><div id="plevel"></div></span>` +
+         ` <span class="muted" id="pstatus"></span></div>`;
+    if (result) h += result;
+    h += `<div class="row" style="margin-top:16px"><button id="pnext">${result ? "Next →" : "Skip →"}</button><button id="pclose">Close</button></div>`;
+    $("ppanel").innerHTML = h;
+    const slow = async (fn) => { const r0 = rate; rate = 0.7; await fn(); rate = r0; };
+    for (const b of $("ppanel").querySelectorAll("[data-p]")) b.onclick = () => {
+      const p = b.dataset.p;
+      if (step.kind === "word") {
+        if (p === "ref") playIsolated(step.w.ref);
+        if (p === "slow") slow(() => playIsolated(step.w.ref));
+        if (p === "orig") playSeg("mine", step.w.start, step.w.end);
+      } else {
+        const s = D.sentences[step.si];
+        if (p === "ref" && s.ref) playSeg("ref", s.ref[0], s.ref[1], 0);
+        if (p === "slow" && s.ref) slow(() => playSeg("ref", s.ref[0], s.ref[1], 0));
+        if (p === "orig") playSeg("mine", s.mine[0], s.mine[1], 0.1);
+      }
+    };
+    $("pnext").onclick = () => { P.k++; renderStep(); };
+    $("pclose").onclick = closePractice;
+    $("precord").onclick = toggleRecord;
+  }
+  async function toggleRecord() {
+    const b = $("precord");
+    if (!P.rec) {
+      stopAll();
+      P.rec = new AloudRecorder();
+      try {
+        await P.rec.start((lv) => { const m = $("plevel"); if (m) m.style.width = Math.min(100, lv * 140) + "%"; });
+      } catch (e) { $("pstatus").textContent = "Microphone unavailable: " + e.message; P.rec = null; return; }
+      b.textContent = "■ Stop"; b.classList.add("rec");
+      return;
+    }
+    const blob = await P.rec.stop();
+    P.rec = null;
+    b.textContent = "● Record"; b.classList.remove("rec");
+    $("pstatus").textContent = "Checking…";
+    const step = P.queue[P.k];
+    const text = step.kind === "word" ? step.w.text : D.sentences[step.si].text;
+    const fd = new FormData();
+    fd.append("text", text); fd.append("audio", blob, "try.wav");
+    try {
+      const r = await fetch("/practice", {method: "POST", body: fd});
+      const body = await r.json();
+      if (!r.ok) throw new Error(body.detail || r.statusText);
+      renderStep(resultHtml(step, body, blob));
+      const replay = $("pmine");
+      if (replay) replay.onclick = () => playBlob(blob);
+    } catch (e) { $("pstatus").textContent = e.message; }
+  }
+  function resultHtml(step, body, blob) {
+    const ws = body.words;
+    const flags = (w) => w.findings.filter((f) => f.severity === "error").map((f) => f.message)
+      .concat(["wrong", "listen"].includes(w.stress.verdict) ? [w.stress.message] : []);
+    let h = `<div class="result">`;
+    if (step.kind === "word") {
+      const w = ws.find((x) => x.text.toLowerCase() === step.w.text.toLowerCase()) || ws[0];
+      const msgs = w ? flags(w) : ["Couldn't find the word in your recording."];
+      h += msgs.length ? msgs.map((m) => `<div class="f">${esc(m)}</div>`).join("")
+                       : `<div class="f ok"><b>✓ Good.</b> ${esc(w.stress.verdict === "ok" ? "Sounds and stress both right." : "Sounds right.")}</div>`;
+      if (w && w.attempts && w.attempts.length) h += `<div class="muted">You restarted; your last try was scored.</div>`;
+    } else {
+      const bad = ws.filter((w) => flags(w).length);
+      h += `<div class="sent">` + ws.map((w) => {
+        const cls = w.verdict === "error" ? "error" : w.stress.verdict === "wrong" ? "stress" : w.stress.verdict === "listen" ? "listen" : "";
+        return `<span class="w ${cls}">${esc(w.text)}</span>`;
+      }).join(" ") + `</div>`;
+      h += bad.length ? bad.map((w) => `<div class="f"><b>${esc(w.text)}</b>: ${flags(w).map(esc).join(" ")}</div>`).join("")
+                      : `<div class="f ok"><b>✓ Clean sentence.</b></div>`;
+    }
+    return h + `<div class="row"><button id="pmine">▶ This try</button></div></div>`;
+  }
+  if (SERVED && $("startpractice")) $("startpractice").onclick = openPractice;
+
+  // #t=<token index> preselects a word
+  if (location.hash.includes("show-said")) $("tab-said").onclick();
+  if (location.hash.includes("start-practice") && SERVED && $("startpractice")) openPractice();
+  const m = location.hash.match(/t=(\d+)/);
+  if (m && tokEls[+m[1]] !== undefined) select(+m[1]);
+  else if (issues.length) select(wordTok[issues[0][0].i]);
+})();
+</script>
+</body>
+</html>

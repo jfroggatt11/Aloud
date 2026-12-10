@@ -298,7 +298,8 @@ def score_sounds(analysis, vocab: dict[str, int], blank: int, thr: dict[str, flo
                 if seq and seq != base:
                     seqs.append(seq)
                     owners.append((pi, c))
-        ll = ctc_loglik(logp[f0:f1], seqs, blank)
+        keep = ~analysis.abandoned[f0:f1]  # restarted attempts are not part of this reading
+        ll = ctc_loglik(logp[f0:f1][keep], seqs, blank)
 
         ref = {pi: ll[0] for pi in range(len(phones))}  # best of expected / accepted
         for (pi, c), l in zip(owners, ll[1:]):

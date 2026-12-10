@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aloud</title>
+<style>
+  :root { --ink:#1d1d1f; --muted:#6e6e73; --line:#e3e3e8; --bg:#fafafa; --card:#fff; --rec:#c62828; --ok:#2e7d32; }
+  @media (prefers-color-scheme: dark) { :root { --ink:#f2f2f2; --muted:#a1a1a6; --line:#38383c; --bg:#161618; --card:#1f1f22; --rec:#ff6b6b; --ok:#66bb6a; } }
+  body { margin:0; font:16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color:var(--ink); background:var(--bg); }
+  main { max-width: 760px; margin: 32px auto; padding: 0 20px; }
+  h1 { font-size: 24px; margin: 0 0 4px; } h2 { font-size: 16px; margin: 0 0 8px; }
+  .muted { color: var(--muted); font-size: 14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px 22px; margin:18px 0; }
+  textarea { width:100%; min-height:150px; font:19px/1.6 inherit; font-family:inherit; padding:10px 12px; border-radius:8px;
+             border:1px solid var(--line); background:var(--bg); color:var(--ink); box-sizing:border-box; }
+  select, button, input[type=file] { font:inherit; font-size:15px; }
+  button { padding:8px 16px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--ink); cursor:pointer; margin-right:8px; }
+  button.primary { background:var(--ink); color:var(--card); border-color:var(--ink); }
+  button:disabled { opacity:.4; cursor:default; }
+  #rec.on { background:var(--rec); color:#fff; border-color:var(--rec); }
+  .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin:10px 0; }
+  #meter { height:6px; background:var(--line); border-radius:3px; overflow:hidden; flex:1; min-width:120px; }
+  #meter div { height:100%; width:0; background:var(--ok); transition: width .05s; }
+  a { color: inherit; }
+  li { margin: 4px 0; }
+</style></head>
+<body><main>
+  <h1>Aloud</h1>
+  <div class="muted">Read an Italian passage aloud and get feedback on sounds and stress. Runs entirely on this computer.</div>
+
+  <div class="card">
+    <div class="row"><label>Passage <select id="pick"><option value="">— type or paste your own —</option>__OPTIONS__</select></label></div>
+    <textarea id="text" placeholder="Incolla qui il testo…"></textarea>
+    <div class="row muted">or a photo of the text: <input type="file" id="image" accept="image/*"></div>
+  </div>
+
+  <div class="card">
+    <div class="row"><button id="rec">● Record</button><div id="meter"><div></div></div><span id="clock" class="muted">0:00</span></div>
+    <div class="row"><audio id="playback" controls hidden></audio></div>
+    <div class="row muted">or upload a recording: <input type="file" id="upload" accept="audio/*"></div>
+    <div class="row"><button id="go" class="primary" disabled>Check my reading</button><span id="status" class="muted"></span></div>
+    <div class="muted">If you stumble, just restart the word or phrase: Aloud scores your last try.</div>
+  </div>
+
+  <div class="card"><h2>Your takes</h2><div class="muted" style="margin-bottom:6px">Open one to see the report, label it, or practise the words you got wrong.</div>__TAKES__</div>
+</main>
+<script id="passages" type="application/json">__PASSAGES__</script>
+<script>
+/*__RECORDER__*/
+</script>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const P = JSON.parse($("passages").textContent);
+  $("pick").onchange = () => { if ($("pick").value) $("text").value = P[$("pick").value]; };
+  let rec = null, wav = null, timer = null;
+  $("rec").onclick = async () => {
+    if (!rec) {
+      rec = new AloudRecorder();
+      try { await rec.start((p) => { $("meter").firstElementChild.style.width = Math.min(100, p * 140) + "%"; }); }
+      catch (e) { $("status").textContent = "Microphone unavailable: " + e.message; rec = null; return; }
+      timer = setInterval(() => { const s = Math.floor(rec.seconds); $("clock").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }, 250);
+      $("rec").classList.add("on"); $("rec").textContent = "■ Stop";
+      return;
+    }
+    clearInterval(timer);
+    wav = await rec.stop(); rec = null;
+    $("playback").src = URL.createObjectURL(wav); $("playback").hidden = false;
+    $("meter").firstElementChild.style.width = "0";
+    $("rec").classList.remove("on"); $("rec").textContent = "● Record again";
+    $("go").disabled = false;
+  };
+  $("upload").onchange = () => { if ($("upload").files[0]) { wav = $("upload").files[0]; $("go").disabled = false; } };
+  $("go").onclick = async () => {
+    const fd = new FormData();
+    fd.append("text", $("text").value);
+    fd.append("name", $("pick").value || "passage");
+    fd.append("audio", wav, wav.name || "take.wav");
+    if ($("image").files[0]) fd.append("image", $("image").files[0]);
+    $("go").disabled = true; $("status").textContent = "Analysing… (about 10 seconds)";
+    try {
+      const r = await fetch("/score", {method: "POST", body: fd});
+      const body = await r.json();
+      if (!r.ok) throw new Error(body.detail || r.statusText);
+      location.href = body.url;
+    } catch (e) { $("status").textContent = e.message; $("go").disabled = false; }
+  };
+})();
+</script>
+</body></html>

@@ -11,6 +11,7 @@ dependencies = [
     "librosa>=1.0.1",
     "num2words>=0.5.14",
     "numpy>=2.5.5",
+    "onnx>=1.23.2",
     "phonemizer>=3.6.0",
     "pillow>=13.0.0",
     "piper-tts>=1.9.0",

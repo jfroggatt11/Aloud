@@ -9,6 +9,8 @@ from typing import Optional
 
 import typer
 from rich.console import Console
+
+from .takes import to_json
 from rich.table import Table
 
 app = typer.Typer(add_completion=False, help="Aloud – Italian read-aloud pronunciation checker.")
@@ -37,36 +39,29 @@ def score(
     else:
         raise typer.BadParameter("give --text or --image")
 
-    res, scores = _analyse_and_print(passage, audio, audio.name)
+    ref_voice = None if reference == "none" else reference
+    res, scores, ref = _analyse_and_print(passage, audio, audio.name, ref_voice)
     if json_out:
-        json_out.write_text(json.dumps(_to_json(res, scores), ensure_ascii=False, indent=2), encoding="utf-8")
+        json_out.write_text(json.dumps(to_json(res, scores), ensure_ascii=False, indent=2), encoding="utf-8")
         console.print(f"Wrote {json_out}")
     if html_out:
-        _write_html(res, scores, (text or image).stem, html_out, reference)
+        _write_html(res, scores, (text or image).stem, html_out, ref_voice, ref)
 
 
-def _write_html(res, scores, title: str, out: Path, reference: str = "paola") -> None:
+def _write_html(res, scores, title: str, out: Path, reference: str | None = "paola", ref=None) -> None:
     from .report_html import build_html
 
     with console.status("Writing HTML report (reference audio, dictionary)…"):
-        out.write_text(build_html(res, scores, title, None if reference == "none" else reference), encoding="utf-8")
+        out.write_text(build_html(res, scores, title, reference, ref=ref), encoding="utf-8")
     console.print(f"Wrote {out}  [dim](open it in a browser)[/dim]")
 
 
-def _analyse_and_print(passage: str, audio, title: str):
-    """Run the full analysis and print the per-word table. Returns (analysis, scores)."""
-    with console.status("Running acoustic model…"):
-        from .acoustic import default_recognizer
-        from .pipeline import analyse
-        from .score_sounds import score_sounds
-        from .score_stress import score_stress
+def _analyse_and_print(passage: str, audio, title: str, reference: str | None = "paola"):
+    """Run the full analysis and print the per-word table. Returns (analysis, scores, reference)."""
+    with console.status("Running acoustic model and reference check…"):
+        from .takes import analyse_and_score
 
-        rec = default_recognizer()
-        res = analyse(passage, audio, rec)
-        scores = score_sounds(res, rec.vocab, rec.blank_id)
-        stress = score_stress(res)
-        for ws, st in zip(scores, stress):
-            ws.stress = st
+        res, scores, ref = analyse_and_score(passage, audio, reference)
 
     table = Table(title=f"{title}  ({res.duration:.1f}s)", show_lines=False)
     for col in ("token", "word", "expected", "heard (free decoding)", "score", "sounds", "stress", "time"):
@@ -107,60 +102,12 @@ def _stress_cell(st) -> str:
         return "[dim]–[/dim]"
     if st.verdict == "ok":
         return "[green]ok[/green]"
+    if st.verdict == "unclear":
+        return "[dim]by ear[/dim]"
     heard = _ORD.get(st.heard, f"{st.heard}th-last")
     if st.verdict == "wrong":
         return f"[red]✗ on {heard} ({st.confidence:.0%})[/red]"
     return f"[dim]? {heard}[/dim]"
-
-
-def _to_json(res, scores) -> dict:
-    return {
-        "duration": res.duration,
-        "substitutions": res.substitutions,
-        "words": [
-            {
-                "token": w.token.text,
-                "token_index": w.token.index,
-                "kind": w.token.kind,
-                "word": w.wp.text,
-                "expected_ipa": w.wp.pron.ipa(),
-                "espeak_ipa": w.wp.espeak,
-                "stress_options_from_end": w.wp.stress_options,
-                "stress_source": w.wp.stress_source,
-                "expected_tokens": w.expected_tokens,
-                "recognized_tokens": [d.token for d in w.recognized],
-                "start": round(w.start, 3),
-                "end": round(w.end, 3),
-                "verdict": ws.verdict,
-                "errors": ws.errors,
-                "infos": ws.infos,
-                "score": ws.score,
-                "alignment_ops": ws.ops,
-                "stress": {
-                    "checked": ws.stress.checked, "verdict": ws.stress.verdict, "reason": ws.stress.reason,
-                    "expected_from_end": ws.stress.expected, "heard_from_end": ws.stress.heard,
-                    "margin": ws.stress.margin, "confidence": ws.stress.confidence,
-                    "syllables": [
-                        {"start": round(x.start, 3), "end": round(x.end, 3), "prominence": x.prominence,
-                         "f0_st": None if x.f0_st is None else round(x.f0_st, 2), "db": round(x.intensity_db, 1),
-                         "vowel_s": round(x.duration, 3)}
-                        for x in ws.stress.syllables
-                    ],
-                },
-                "phones": [
-                    {
-                        "ipa": p.ipa, "start": round(p.start, 3), "end": round(p.end, 3),
-                        "severity": p.severity, "category": p.category, "heard_as": p.heard_as,
-                        "margins": {k: round(v, 2) for k, v in p.by_category.items()},
-                        "closure_ratio": p.closure,
-                    }
-                    for p in ws.phones
-                ],
-                "notes": w.wp.notes,
-            }
-            for w, ws in zip(res.words, scores)
-        ],
-    }
 
 
 @app.command()
@@ -200,11 +147,34 @@ def record(
     console.print(f"Saved {take}")
     if no_score:
         return
-    res, scores = _analyse_and_print(passage, audio, take.name)
-    (take / "report.json").write_text(json.dumps(_to_json(res, scores), ensure_ascii=False, indent=2), encoding="utf-8")
-    (take / "labels.json").write_text(json.dumps(label_template(res.words, passage), ensure_ascii=False, indent=2), encoding="utf-8")
-    _write_html(res, scores, text.stem, take / "report.html")
+    res, scores, ref = _analyse_and_print(passage, audio, take.name)
+    from .takes import write_take_reports
+
+    with console.status("Writing the report (dictionary)…"):
+        write_take_reports(take, res, scores, ref)
+    console.print(f"Report: {take / 'report.html'}  [dim](or open it from `aloud serve` to label and practise)[/dim]")
     console.print(f"Label your mistakes in {take / 'labels.json'} (set \"labelled\": true when done).")
+
+
+@app.command()
+def rescore(
+    root: Path = typer.Option(Path("recordings"), exists=True),
+    take: Optional[str] = typer.Option(None, help="Only this take (folder name)."),
+) -> None:
+    """Re-score recorded takes with the current code and rewrite their reports (labels are kept)."""
+    logging.basicConfig(level=logging.WARNING)
+    from .takes import list_takes, score_take
+
+    takes = [t for t in list_takes(root) if take in (None, t.name)]
+    for t in takes:
+        with console.status(f"Scoring {t.name}…"):
+            res, scores = score_take(t)
+        n_un = sum(s.stress.verdict == "unclear" for s in scores)
+        n_err = sum(bool(s.errors) for s in scores)
+        n_st = sum(s.stress.verdict == "wrong" for s in scores)
+        n_li = sum(s.stress.verdict == "listen" for s in scores)
+        n_re = sum(bool(w.attempts) for w in res.words)
+        console.print(f"{t.name}: {n_err} sound, {n_st} stress, {n_li} listen, {n_un} stress unclear, {n_re} restarted")
 
 
 @app.command("eval-recordings")

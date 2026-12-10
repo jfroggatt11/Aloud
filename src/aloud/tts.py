@@ -45,6 +45,34 @@ def _espeak(text: str, out: Path, speed: int = 150) -> None:
     subprocess.run(["espeak-ng", "-v", "it", "-s", str(speed), "-w", str(out), text], check=True)
 
 
+@lru_cache(maxsize=4)
+def piper_aligned(name: str = PIPER_VOICE):
+    """The Piper voice patched to also output per-phoneme durations (made once, cached).
+
+    Returns None if the patch can't be made (then callers fall back to plain synthesis).
+    """
+    from piper_tts import PiperVoice
+
+    out = PIPER_DIR / "aligned" / f"{name}.onnx"
+    if not out.exists():
+        try:
+            import shutil
+
+            import onnx
+            from piper_tts.patch_voice_with_alignment import add_alignment_output
+
+            src = ensure_voice(name)
+            model = onnx.load(str(src))
+            add_alignment_output(model)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            onnx.save(model, str(out))
+            shutil.copy(src.with_suffix(".onnx.json"), out.with_suffix(".onnx.json"))
+        except Exception as e:  # noqa: BLE001
+            log.warning("Could not add alignment output to %s: %s", name, e)
+            return None
+    return PiperVoice.load(str(out))
+
+
 def synthesize_array(text: str, voice: str = "paola", length_scale: float = 1.0):
     """Synthesize in memory with a Piper voice: (float32 samples, sample rate)."""
     import numpy as np

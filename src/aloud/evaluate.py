@@ -247,25 +247,23 @@ def load_labelled_takes(root: Path) -> list[tuple[Path, dict]]:
 def evaluate_recordings(root: Path) -> str:
     """Score every labelled take with the current model/thresholds and compare
     with the hand labels, word by word."""
-    from .acoustic import default_recognizer, load_audio
-    from .pipeline import analyse
-    from .score_sounds import score_sounds
-    from .score_stress import score_stress
+    from .acoustic import load_audio
+    from .takes import analyse_and_score
 
     takes = load_labelled_takes(root)
     if not takes:
         return f"No labelled takes in {root} (record with `aloud record`, then set \"labelled\": true)."
-    rec = default_recognizer()
     n_words = fa = tp = tp_cat = fn = 0
     fa_examples, miss_examples = [], []
     per_cat: dict[str, list[int]] = {}
-    st = {"checked": 0, "labelled_wrong": 0, "flagged_wrong": 0, "detected": 0, "false_alarms": 0, "heard_right": 0}
+    st = {"checked": 0, "labelled_wrong": 0, "flagged_wrong": 0, "detected": 0, "false_alarms": 0, "heard_right": 0,
+          "listen_detected": 0, "listen_false": 0, "unclear_wrong": 0, "unclear_right": 0}
     st_fa, st_miss = [], []
+    st_margins: list[tuple[float, bool]] = []  # (margin of a wrong syllable, -inf if the right one won; labelled wrong?)
     for take, lab in takes:
         passage = (take / "passage.txt").read_text(encoding="utf-8")
-        a = analyse(passage, load_audio(take / "audio.wav"), rec)
-        scores = score_sounds(a, rec.vocab, rec.blank_id)
-        stresses = score_stress(a)
+        a, scores, _ref = analyse_and_score(passage, load_audio(take / "audio.wav"))
+        stresses = [ws.stress for ws in scores]
         by_i = {w["i"]: w for w in lab["words"]}
         for i, (w, ws, sr) in enumerate(zip(a.words, scores, stresses)):
             gold = by_i.get(i)
@@ -279,6 +277,12 @@ def evaluate_recordings(root: Path) -> str:
                 st["flagged_wrong"] += flagged
                 st["detected"] += wrong and flagged
                 st["heard_right"] += (not wrong) and sr.heard in sr.expected
+                st["listen_detected"] += wrong and sr.verdict == "listen"
+                st["listen_false"] += (not wrong) and sr.verdict == "listen"
+                st["unclear_wrong"] += wrong and sr.verdict == "unclear"
+                st["unclear_right"] += (not wrong) and sr.verdict == "unclear"
+                usable = sr.heard not in sr.expected and sr.verdict != "unclear"
+                st_margins.append((sr.margin if usable else float("-inf"), wrong))
                 if flagged and not wrong:
                     st["false_alarms"] += 1
                     st_fa.append(f"{take.name}:{w.wp.text}")
@@ -313,7 +317,15 @@ def evaluate_recordings(root: Path) -> str:
         f"- Most prominent syllable = the right one on {st['heard_right']}/{st['checked'] - st['labelled_wrong']} words you stressed correctly",
         f"- Wrong stress you marked: {st['labelled_wrong']}; flagged: {st['detected']}",
         f"- False alarms: {st['false_alarms']}" + (f" ({', '.join(st_fa)})" if st_fa else ""),
+        f"- 'Listen to this' tier: {st['listen_detected']} of your stress mistakes, {st['listen_false']} correct words",
+        f"- Withheld as unclear (reference misjudged too): {st['unclear_wrong']} of your mistakes, "
+        f"{st['unclear_right']} correct words",
         "- Missed: " + (", ".join(st_miss) or "none"),
+        "", "Cutoff sweep (flag when a wrong syllable wins by more than the cutoff):", "",
+        "| cutoff | mistakes caught | correct words flagged |", "|---|---|---|",
+        *[f"| {c} | {sum(m > c and w for m, w in st_margins)}/{st['labelled_wrong']} | "
+          f"{sum(m > c and not w for m, w in st_margins)}/{st['checked'] - st['labelled_wrong']} |"
+          for c in (0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0)],
     ]
     return "\n".join(lines) + "\n"
 

@@ -82,7 +82,8 @@ class StressResult:
     heard: int | None = None  # most prominent syllable, from the end
     margin: float = 0.0  # >0: a non-accepted syllable won by this much
     confidence: float = 0.0  # 0..1 that the stress really is wrong
-    verdict: str = "unchecked"  # ok | wrong | unsure | unchecked
+    verdict: str = "unchecked"  # ok | wrong | listen | unsure | unclear | unchecked
+    reference_heard: int | None = None  # the same measurement on the reference reading (from the end)
     reason: str = ""
     syllables: list[Syllable] = field(default_factory=list)
 
@@ -236,6 +237,8 @@ def decide(results: list[StressResult], cfg: dict | None = None) -> list[StressR
             res.verdict, res.reason = "ok", ""
         elif res.margin > cfg["threshold"]:
             res.verdict, res.reason = "wrong", ""
+        elif res.margin > cfg.get("listen_threshold", cfg["threshold"]):
+            res.verdict, res.reason = "listen", "another syllable stood out; compare with the reference"
         else:
             res.verdict, res.reason = "unsure", "another syllable was slightly more prominent; not enough to flag"
     return results
@@ -243,6 +246,32 @@ def decide(results: list[StressResult], cfg: dict | None = None) -> list[StressR
 
 def score_stress(analysis, cfg: dict | None = None) -> list[StressResult]:
     return decide(syllable_features(analysis, cfg), cfg)
+
+
+def check_with_reference(results: list[StressResult], references: list[list[StressResult]]) -> int:
+    """Withhold verdicts where the measurement fails on every reference reading.
+
+    `references` are the same check run on synthetic readings whose stress is
+    known to be right (one list per voice). Where it picks a wrong syllable on
+    all of them, the measurement can't be trusted for that word, so the
+    learner's verdict becomes "unclear" (compare by ear). One voice failing
+    alone usually means that voice stresses the word weakly, so it doesn't
+    count. Returns how many words were withheld.
+    """
+    refs = [r for r in references if r is not None and len(r) == len(results)]
+    if not refs:
+        return 0
+    n = 0
+    for i, st in enumerate(results):
+        checked = [r[i] for r in refs if r[i].checked]
+        if not st.checked or len(checked) < len(refs):
+            continue
+        st.reference_heard = checked[0].heard
+        if all(r.heard not in r.expected for r in checked):
+            st.verdict = "unclear"
+            st.reason = "Aloud's measurement misjudges the reference readings of this word too"
+            n += 1
+    return n
 
 
 def fit_weights(words: list[list[dict[str, float]]], targets: list[int], l2: float = 0.05, steps: int = 2000) -> dict[str, float]:
