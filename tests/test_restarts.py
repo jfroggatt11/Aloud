@@ -108,3 +108,41 @@ def test_substitution_named_instead_of_short_geminate():
     _name_substitutions(ps, ops)
     assert (ps[1].category, ps[1].heard_as) == ("other", "s")  # settanta read as sessanta
     assert (ps[3].category, ps[3].heard_as) == ("geminate", "k")  # just short: stays a geminate error
+
+
+def test_stressed_vowel_flagged_when_both_checks_agree():
+    from aloud.phones import Phone
+    from aloud.score_sounds import PhoneScore, _agreeing_stressed_vowels
+
+    phones = [Phone("k"), Phone("o"), Phone("ɔ", stress=1), Phone("a", stress=1)]
+    ps = [PhoneScore(0, "k"), PhoneScore(1, "o", by_category={"vowel": -5.0}),
+          PhoneScore(2, "ɔ", by_category={"vowel": -4.1}), PhoneScore(3, "a", by_category={"vowel": -1.0})]
+    for p in ps[1:]:
+        p._labels["vowel"] = "a" if p.ipa != "a" else "e"
+    ops = [("match", "k", "k"), ("sub", "o", "a"), ("sub", "ɔ", "a"), ("sub", "a", "e")]
+    _agreeing_stressed_vowels(ps, phones, ops)
+    assert [p.severity for p in ps] == ["ok", "ok", "error", "ok"]  # unstressed and weak losses stay ok
+    assert ps[2].heard_as == "a"
+
+
+def test_heard_pron_swaps_sounds_and_moves_stress():
+    from types import SimpleNamespace as NS
+
+    from aloud.phones import espeak_string, parse_ipa
+    from aloud.reference import heard_pron
+
+    ok = NS(severity="ok", heard_as=None, category=None)
+    pron = parse_ipa("komprˈɔ")
+    ps = [ok] * 5 + [NS(severity="error", heard_as="a", category="vowel")]
+    assert espeak_string(heard_pron(pron, ps)) == "komprˈa"
+    assert espeak_string(pron) == "komprˈɔ"  # the expected word is untouched
+
+    pron = parse_ipa("sˈɛtte")
+    ps = [ok, ok, NS(severity="error", heard_as="s", category="other"), ok]
+    assert espeak_string(heard_pron(pron, ps)).replace("ː", "s") in ("sˈɛsse", "sˈɛss")  # "tt" heard as "s": "ss"
+
+    pron = parse_ipa("libreˈria")
+    stress = NS(verdict="wrong", heard=4, expected=[2])
+    assert heard_pron(pron, [ok] * len(pron.phones), stress).stress_from_end() == 4
+    assert pron.stress_from_end() == 2
+    assert heard_pron(pron, [ok] * len(pron.phones)) is None

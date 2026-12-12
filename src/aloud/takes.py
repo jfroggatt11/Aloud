@@ -50,6 +50,13 @@ def analyse_and_score(passage: str, audio, reference: str | None = "paola"):
             logging.getLogger(__name__).warning("Reference check skipped: %s", e)
     for ws, st in zip(scores, stress):
         ws.stress = st
+    if ref is not None and ref.isolated:
+        from .reference import add_heard
+
+        try:
+            add_heard(res, scores, ref)
+        except Exception as e:  # noqa: BLE001
+            logging.getLogger(__name__).warning("No 'as heard' audio: %s", e)
     return res, scores, ref
 
 

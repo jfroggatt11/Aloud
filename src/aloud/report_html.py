@@ -232,6 +232,8 @@ def report_data(res, scores, title: str, reference_voice: str | None = "paola", 
     if ref:
         for i, span in enumerate(ref.word_spans):
             words[i]["ref_ctx"] = [round(span[0], 3), round(span[1], 3)] if span else None
+        for i, key in ref.heard.items():
+            words[i]["heard_ref"] = key
     tokens = []
     for t in res.tokens:
         ids = [x["i"] for x in words if x["token"] == t.index]

@@ -8,17 +8,20 @@ phonemes, so the stress is the one Aloud checks for, not Piper's guess.
 A Piper voice patched to output per-phoneme durations gives exact word
 boundaries in the reference, so a word can be played *in context* (cut from
 the sentence) as well as on its own.
+
+For a flagged word, Piper also says the word *as Aloud heard it* (the wrong
+sound swapped in, the stress where you put it), so you can compare the two.
 """
 
 from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from .phones import espeak_string
+from .phones import Pron, espeak_string, parse_ipa
 
 log = logging.getLogger(__name__)
 
@@ -35,6 +38,9 @@ class Reference:
     sentences: list[list[int]]  # Analysis word indices per sentence
     sentence_spans: list[tuple[float, float]] = field(default_factory=list)
     isolated: dict[str, np.ndarray] = field(default_factory=dict)  # espeak string -> the word said on its own
+    heard: dict[int, str] = field(default_factory=dict)  # word index -> key in `isolated` of the word as heard
+    voice: str = "paola"
+    length_scale: float = 1.1
 
 
 def clauses(res) -> list[tuple[list[int], str]]:
@@ -143,7 +149,65 @@ def build_reference(res, voice_name: str = "paola", length_scale: float = 1.1, i
                 words_alone[key] = audio
             except Exception as e:  # noqa: BLE001
                 log.warning("No isolated reference for %s: %s", w.wp.text, e)
-    return Reference(sr, full, word_spans, sents, sent_spans, words_alone)
+    return Reference(sr, full, word_spans, sents, sent_spans, words_alone, voice=voice_name, length_scale=length_scale)
+
+
+def heard_pron(pron: Pron, phone_scores, stress=None) -> Pron | None:
+    """The word as Aloud heard it: each sound flagged as an error replaced by what was heard, and the
+    stress moved to the syllable that stood out if the stress was flagged. None if nothing changes."""
+    phones, changed = [], False
+    for ph, ps in zip(pron.phones, phone_scores):
+        h = ps.heard_as
+        if ps.severity != "error" or not h:
+            phones.append(ph)
+            continue
+        if h == "∅":  # left out
+            changed = True
+            continue
+        if ps.category == "geminate":  # held too short: a single consonant
+            phones.append(replace(ph, long=False, long_style=""))
+            changed = True
+            continue
+        try:
+            new = parse_ipa(h).phones
+        except Exception:  # noqa: BLE001 - a label Aloud can't spell for Piper: leave the sound as it was
+            new = []
+        if not new:
+            phones.append(ph)
+            continue
+        new = [replace(p, stress=0, long=False, long_style="") for p in new]
+        keep_long = ph.long and len(new) == 1 and new[0].is_vowel == ph.is_vowel  # "tt" heard as "s": "ss"
+        new[0] = replace(new[0], stress=ph.stress, long=keep_long, long_style=ph.long_style if keep_long else "")
+        phones += new
+        changed = True
+    out = Pron([replace(p) for p in phones])  # copies: the stress move below must not touch `pron`
+    if (stress is not None and stress.verdict in ("wrong", "listen") and stress.heard is not None
+            and stress.heard not in stress.expected and stress.heard <= len(out.nuclei())):
+        out.set_stress_from_end(stress.heard)
+        changed = True
+    return out if changed and out.phones else None
+
+
+def add_heard(res, scores, ref: Reference) -> None:
+    """Synthesize every flagged word as Aloud heard it, into `ref.isolated` / `ref.heard`."""
+    from .tts import synthesize_array
+
+    for wi, (w, ws) in enumerate(zip(res.words, scores)):
+        hp = heard_pron(w.wp.pron, ws.phones, ws.stress)
+        if hp is None:
+            continue
+        key = espeak_string(hp)
+        if key == espeak_string(w.wp.pron):
+            continue
+        if key not in ref.isolated:
+            try:
+                audio, _sr = synthesize_array(f"[[ {key} . ]]", voice=ref.voice, length_scale=ref.length_scale,
+                                             deterministic=True)
+            except Exception as e:  # noqa: BLE001
+                log.warning("Can't say %s as heard (%s): %s", w.wp.text, key, e)
+                continue
+            ref.isolated[key] = audio
+        ref.heard[wi] = key
 
 
 def reference_stress(res, ref: Reference):

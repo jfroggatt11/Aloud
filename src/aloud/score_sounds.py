@@ -257,6 +257,25 @@ def needleman_wunsch(exp: list[str], rec: list[str]) -> list[tuple[str, str, str
 # ---------------------------------------------------------------- scoring
 
 
+# A stressed vowel is flagged below the vowel threshold when the free recogniser heard exactly the
+# vowel that beat it, by at least this margin. On the correct reference readings of the passages
+# this fires on 2 of 682 words; it catches e.g. "comprò" said "compra".
+AGREE_VOWEL_MARGIN = 3.0
+
+
+def _agreeing_stressed_vowels(ps: list[PhoneScore], phones: list[Phone], ops: list[tuple[str, str, str]]) -> None:
+    k = 0
+    for op, _e, r in ops:
+        if op == "ins":
+            continue
+        p, ph = ps[k], phones[k]
+        k += 1
+        m = p.by_category.get("vowel")
+        if (op == "sub" and p.severity != "error" and ph.is_vowel and ph.stress == 1 and m is not None
+                and m <= -AGREE_VOWEL_MARGIN and p._labels.get("vowel", "").replace(LENGTH, "") == r.replace(LENGTH, "")):
+            p.category, p.heard_as, p.severity = "vowel", r, "error"
+
+
 def _name_substitutions(ps: list[PhoneScore], ops: list[tuple[str, str, str]]) -> None:
     """An error that only says "too short" or "missing" when the recogniser plainly heard a different
     consonant (e.g. "settanta" read as "sessanta": [tː] heard as [s]) is reported as that substitution.
@@ -373,6 +392,7 @@ def score_sounds(analysis, vocab: dict[str, int], blank: int, thr: dict[str, flo
         exp = [p.ipa(with_stress=False) for p in phones]
         exp = [e[0] + LENGTH if len(e) == 2 and e[0] == e[1] else e for e in exp]
         ws = WordScore(wi, ps, needleman_wunsch(exp, _canon_tokens([d.token for d in w.recognized])))
+        _agreeing_stressed_vowels(ps, phones, ws.ops)
         _name_substitutions(ps, ws.ops)
         ws.errors = sorted({p.category for p in ps if p.severity == "error"})
         ws.infos = sorted({p.category for p in ps if p.severity == "info"})

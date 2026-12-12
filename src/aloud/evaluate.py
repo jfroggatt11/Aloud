@@ -112,6 +112,8 @@ def word_flags(row: dict, thr: dict[str, float]) -> set[str]:
                 continue
             if g < -thr.get(cat, 0.0):
                 out.add(cat)
+        if p["severity"] == "error" and p["category"] == "vowel":  # also flagged by both checks agreeing
+            out.add("vowel")
     return out
 
 

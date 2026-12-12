@@ -87,6 +87,9 @@ uv run aloud record --text eval/passages/p01_c_g.txt [--device "MacBook"]
   downloads one to put in the take's folder). You can still edit
   `labels.json` by hand: add categories to `sound_errors`, set
   `stress_wrong`, then `"labelled": true`.
+- **As heard.** A flagged word also has "▶ As Aloud heard it": Piper saying
+  the word with the sound Aloud heard swapped in and the stress where you put
+  it, to compare with "▶ Reference".
 - **Practice.** In `aloud serve`, a take's "Practise these" goes through each
   flagged word (reference, slow reference, your try, record, re-check until
   it passes) and then the whole sentence it's in.

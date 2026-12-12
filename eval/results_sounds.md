@@ -6,12 +6,12 @@ Thresholds for each voice are tuned on the *other* voices (no false alarms allow
 | voice | detected (right category) | false-alarm words | soft_hard_c | soft_hard_g | gli | gn | sc | geminate | z_voicing | vowel | number |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | espeak | 11/18 | 4/131 | 3/3 | 1/2 | 2/2 | 2/2 | 2/2 | 1/4 | – | 0/2 | 0/1 |
-| paola | 10/20 | 2/131 | 2/3 | 2/2 | 2/2 | 2/2 | 2/2 | 0/4 | 0/2 | 0/2 | 0/1 |
-| riccardo | 11/20 | 1/131 | 3/3 | 2/2 | 1/2 | 1/2 | 2/2 | 0/4 | 1/2 | 0/2 | 1/1 |
-| **all** | **32/58** | **7/393** | | | | | | | | | |
+| paola | 12/20 | 3/131 | 2/3 | 2/2 | 2/2 | 2/2 | 2/2 | 0/4 | 0/2 | 2/2 | 0/1 |
+| riccardo | 13/20 | 3/131 | 3/3 | 2/2 | 1/2 | 1/2 | 2/2 | 0/4 | 1/2 | 2/2 | 1/1 |
+| **all** | **36/58** | **10/393** | | | | | | | | | |
 
 Untuned (every threshold 0): detected 45/58, false alarms 141/393 words.
 
-False alarms (held-out voice): espeak:Abbiamo:other, espeak:famiglia:gli, espeak:mattina:other, espeak:miei:vowel, paola:Bologna:gn, paola:bagno:gn, riccardo:zero:z_voicing
+False alarms (held-out voice): espeak:Abbiamo:other, espeak:famiglia:gli, espeak:mattina:other, espeak:miei:vowel, paola:Bologna:gn, paola:bagno:gn, paola:schiena:vowel, riccardo:fondo:vowel, riccardo:paese:vowel, riccardo:zero:z_voicing
 
 Shipped thresholds (tuned on all voices): `{"soft_hard_c": 0.5, "soft_hard_g": 0.5, "gli": 3.92, "gn": 8.76, "sc": 0.5, "geminate": 0.61, "z_voicing": 11.8, "vowel": 7.33, "other": 9.82}`

@@ -419,6 +419,7 @@
     if (w.alternatives.length) h += `<div class="alts">also correct: ${w.alternatives.map(esc).join(", ")}</div>`;
     h += `<div class="row"><button data-play="mine-word">▶ You</button>` +
          `<button data-play="ref-word" ${D.refs[w.ref] ? "" : "disabled"}>▶ Reference</button>` +
+         (w.heard_ref && D.refs[w.heard_ref] ? `<button data-play="heard-word" title="Piper saying the word the way Aloud heard you">▶ As Aloud heard it</button>` : "") +
          `<button data-play="ref-ctx" ${w.ref_ctx ? "" : "disabled"}>▶ Reference in the sentence</button></div>`;
     const s = D.sentences[w.sentence];
     if (s) h += `<div class="row"><span class="muted">Sentence:</span> <button data-play="mine-sent">▶ You</button>` +
@@ -591,6 +592,7 @@
       for (const b of box.querySelectorAll("[data-play]")) b.onclick = () => ({
         "mine-word": () => { const [a, b] = span(w, "mine"); playSeg("mine", a, b, L.fix_mine ? 0 : 0.04); },
         "ref-word": () => playIsolated(w.ref),
+        "heard-word": () => playIsolated(w.heard_ref),
         "ref-ctx": () => { const [a, b] = span(w, "ref"); playSeg("ref", a, b, L.fix_ref ? 0 : 0.03); },
         "mine-sent": () => playSeg("mine", s.mine[0], s.mine[1], 0.1),
         "ref-sent": () => playSeg("ref", s.ref[0], s.ref[1], 0),
@@ -661,7 +663,8 @@
       h += `<div class="big" style="margin:8px 0">${syllHtml(w)}</div>`;
       for (const f of w.findings.filter((f) => f.severity === "error")) h += `<div class="f">${esc(f.message)}</div>`;
       if (["wrong", "listen"].includes(stressV(w))) h += `<div class="f stress">${esc(w.stress.message)}</div>`;
-      h += `<div class="row"><button data-p="ref">▶ Reference</button><button data-p="slow">▶ Slowly</button><button data-p="orig">▶ Your first try</button></div>`;
+      h += `<div class="row"><button data-p="ref">▶ Reference</button><button data-p="slow">▶ Slowly</button><button data-p="orig">▶ Your first try</button>` +
+           (w.heard_ref && D.refs[w.heard_ref] ? `<button data-p="heard">▶ As Aloud heard it</button>` : "") + `</div>`;
     } else {
       const s = D.sentences[step.si];
       let txt = esc(s.text);
@@ -681,6 +684,7 @@
         if (p === "ref") playIsolated(step.w.ref);
         if (p === "slow") slow(() => playIsolated(step.w.ref));
         if (p === "orig") playSeg("mine", step.w.start, step.w.end);
+        if (p === "heard") playIsolated(step.w.heard_ref);
       } else {
         const s = D.sentences[step.si];
         if (p === "ref" && s.ref) playSeg("ref", s.ref[0], s.ref[1], 0);
