@@ -24,6 +24,8 @@ import re
 from dataclasses import asdict
 from pathlib import Path
 
+import numpy as np
+
 from .normalize import normalize, spoken_text
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -260,9 +262,21 @@ def evaluate_recordings(root: Path) -> str:
           "listen_detected": 0, "listen_false": 0, "unclear_wrong": 0, "unclear_right": 0}
     st_fa, st_miss = [], []
     st_margins: list[tuple[float, bool]] = []  # (margin of a wrong syllable, -inf if the right one won; labelled wrong?)
+    # clip edges you dragged: (take:word, edge, Aloud's edge now minus yours, in ms)
+    edge_errors: dict[str, list[tuple[str, str, float]]] = {"fix_mine": [], "fix_ref": []}
     for take, lab in takes:
         passage = (take / "passage.txt").read_text(encoding="utf-8")
-        a, scores, _ref = analyse_and_score(passage, load_audio(take / "audio.wav"))
+        a, scores, ref = analyse_and_score(passage, load_audio(take / "audio.wav"))
+        for g in lab["words"]:
+            i = g["i"]
+            if i >= len(a.words) or g["word"] != a.words[i].wp.text:
+                continue
+            spans = {"fix_mine": (a.words[i].start, a.words[i].end),
+                     "fix_ref": ref.word_spans[i] if ref and i < len(ref.word_spans) else None}
+            for k, sp in spans.items():
+                if g.get(k) and sp:
+                    for edge, mine_t, fix_t in (("start", sp[0], g[k]["start"]), ("end", sp[1], g[k]["end"])):
+                        edge_errors[k].append((f"{take.name}:{g['word']}", edge, 1000 * (mine_t - fix_t)))
         stresses = [ws.stress for ws in scores]
         by_i = {w["i"]: w for w in lab["words"]}
         for i, (w, ws, sr) in enumerate(zip(a.words, scores, stresses)):
@@ -326,8 +340,26 @@ def evaluate_recordings(root: Path) -> str:
         *[f"| {c} | {sum(m > c and w for m, w in st_margins)}/{st['labelled_wrong']} | "
           f"{sum(m > c and not w for m, w in st_margins)}/{st['checked'] - st['labelled_wrong']} |"
           for c in (0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0)],
+        "", "## Word clips you fixed by hand", "",
+        "Aloud's edge minus yours, in ms: negative = Aloud's edge is too early, positive = too late.", "",
+        *(_edge_table(edge_errors) or ["- none"]),
     ]
     return "\n".join(lines) + "\n"
+
+
+def _edge_table(edge_errors: dict[str, list[tuple[str, str, float]]]) -> list[str]:
+    rows = []
+    for key, who in (("fix_mine", "your recording"), ("fix_ref", "reference in the sentence")):
+        for edge in ("start", "end"):
+            errs = [(w, d) for w, e, d in edge_errors[key] if e == edge]
+            if not errs:
+                continue
+            d = np.array([x for _, x in errs])
+            worst = sorted(errs, key=lambda x: -abs(x[1]))[:5]
+            rows.append(f"- {who}, word {edge}: {len(d)} fixed, median {np.median(d):+.0f} ms, "
+                        f"mean |error| {np.abs(d).mean():.0f} ms; worst: "
+                        + ", ".join(f"{w} {x:+.0f}" for w, x in worst))
+    return rows
 
 
 # ---------------------------------------------------------------- stress

@@ -69,7 +69,8 @@ def sentences(res) -> list[list[int]]:
 def _say(voice, phonemes: str, length_scale: float):
     from piper_tts import SynthesisConfig
 
-    cfg = SynthesisConfig(length_scale=length_scale)
+    # No sampling noise: the reference (and the stress cross-check on it) is the same every run.
+    cfg = SynthesisConfig(length_scale=length_scale, noise_scale=0.0, noise_w_scale=0.0)
     chunks = list(voice.synthesize(f"[[ {phonemes} ]]", syn_config=cfg, include_alignments=True))
     audio = np.concatenate([c.audio_float_array for c in chunks]) if chunks else np.zeros(0, np.float32)
     align = [(a.phoneme, int(a.num_samples)) for c in chunks for a in (c.phoneme_alignments or [])]
@@ -137,7 +138,8 @@ def build_reference(res, voice_name: str = "paola", length_scale: float = 1.1, i
         key = espeak_string(w.wp.pron)
         if key not in words_alone:
             try:  # a final "." gives the word a natural ending instead of a clipped one
-                audio, _sr = synthesize_array(f"[[ {key} . ]]", voice=voice_name, length_scale=length_scale)
+                audio, _sr = synthesize_array(f"[[ {key} . ]]", voice=voice_name, length_scale=length_scale,
+                                             deterministic=True)
                 words_alone[key] = audio
             except Exception as e:  # noqa: BLE001
                 log.warning("No isolated reference for %s: %s", w.wp.text, e)

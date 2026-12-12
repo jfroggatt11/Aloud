@@ -80,7 +80,10 @@ uv run aloud record --text eval/passages/p01_c_g.txt [--device "MacBook"]
 - **Labelling.** Open the take in `aloud serve` (or its `report.html`), click
   each word you know you got wrong and mark "✗ sound" (pick the category)
   and/or "✗ stress"; "✓ fine" confirms a word Aloud flagged was actually
-  right. **Save labels** writes `labels.json` (from a plain `report.html` it
+  right. If a word's clip is cut wrong (yours or the reference's), drag its
+  edges on the waveform under the labels; the fix is used for ▶ playback
+  straight away and `eval-recordings` reports how far off Aloud's edges were.
+  **Save labels** writes `labels.json` (from a plain `report.html` it
   downloads one to put in the take's folder). You can still edit
   `labels.json` by hand: add categories to `sound_errors`, set
   `stress_wrong`, then `"labelled": true`.

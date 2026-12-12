@@ -73,13 +73,19 @@ def piper_aligned(name: str = PIPER_VOICE):
     return PiperVoice.load(str(out))
 
 
-def synthesize_array(text: str, voice: str = "paola", length_scale: float = 1.0):
-    """Synthesize in memory with a Piper voice: (float32 samples, sample rate)."""
+def synthesize_array(text: str, voice: str = "paola", length_scale: float = 1.0, deterministic: bool = False):
+    """Synthesize in memory with a Piper voice: (float32 samples, sample rate).
+
+    `deterministic` turns off Piper's sampling noise, so the same text always gives the same audio.
+    """
     import numpy as np
     from piper_tts import SynthesisConfig
 
     v = _piper(PIPER_VOICES[voice])
-    chunks = [c.audio_float_array for c in v.synthesize(text, syn_config=SynthesisConfig(length_scale=length_scale))]
+    cfg = SynthesisConfig(length_scale=length_scale)
+    if deterministic:
+        cfg = SynthesisConfig(length_scale=length_scale, noise_scale=0.0, noise_w_scale=0.0)
+    chunks = [c.audio_float_array for c in v.synthesize(text, syn_config=cfg)]
     audio = np.concatenate(chunks) if chunks else np.zeros(0, dtype=np.float32)
     return audio, v.config.sample_rate
 
