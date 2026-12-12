@@ -97,3 +97,14 @@ def test_reference_check_withholds_unreliable_verdicts():
     assert [s.verdict for s in yours] == ["unclear", "wrong", "unchecked"]
     yours = run()
     assert check_with_reference(yours, [voice_a[:2]]) == 0  # different word lists: no cross-check
+
+
+def test_substitution_named_instead_of_short_geminate():
+    from aloud.score_sounds import PhoneScore, _name_substitutions
+
+    ps = [PhoneScore(0, "e"), PhoneScore(1, "tt", category="geminate", severity="error", heard_as="t"),
+          PhoneScore(2, "a"), PhoneScore(3, "kk", category="geminate", severity="error", heard_as="k")]
+    ops = [("match", "e", "e"), ("ins", "", "h"), ("sub", "tː", "s"), ("match", "a", "a"), ("sub", "kː", "k")]
+    _name_substitutions(ps, ops)
+    assert (ps[1].category, ps[1].heard_as) == ("other", "s")  # settanta read as sessanta
+    assert (ps[3].category, ps[3].heard_as) == ("geminate", "k")  # just short: stays a geminate error

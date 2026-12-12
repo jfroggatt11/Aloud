@@ -257,6 +257,20 @@ def needleman_wunsch(exp: list[str], rec: list[str]) -> list[tuple[str, str, str
 # ---------------------------------------------------------------- scoring
 
 
+def _name_substitutions(ps: list[PhoneScore], ops: list[tuple[str, str, str]]) -> None:
+    """An error that only says "too short" or "missing" when the recogniser plainly heard a different
+    consonant (e.g. "settanta" read as "sessanta": [tː] heard as [s]) is reported as that substitution.
+    The decision to flag is unchanged; only its explanation is."""
+    k = 0
+    for op, e, r in ops:
+        if op == "ins":
+            continue
+        if k < len(ps) and op == "sub" and ps[k].severity == "error" and ps[k].category in ("geminate", "other"):
+            if r.replace(LENGTH, "") != e.replace(LENGTH, "") and r:
+                ps[k].category, ps[k].heard_as = "other", r
+        k += 1
+
+
 def score_sounds(analysis, vocab: dict[str, int], blank: int, thr: dict[str, float] | None = None) -> list[WordScore]:
     thr = thr or thresholds()
     tm, al, logp = analysis.token_map, analysis.alignment, analysis.logp
@@ -359,6 +373,7 @@ def score_sounds(analysis, vocab: dict[str, int], blank: int, thr: dict[str, flo
         exp = [p.ipa(with_stress=False) for p in phones]
         exp = [e[0] + LENGTH if len(e) == 2 and e[0] == e[1] else e for e in exp]
         ws = WordScore(wi, ps, needleman_wunsch(exp, _canon_tokens([d.token for d in w.recognized])))
+        _name_substitutions(ps, ws.ops)
         ws.errors = sorted({p.category for p in ps if p.severity == "error"})
         ws.infos = sorted({p.category for p in ps if p.severity == "info"})
         ws.verdict = "error" if ws.errors else "info" if ws.infos else "ok"

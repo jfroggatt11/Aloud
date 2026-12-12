@@ -264,7 +264,11 @@ def evaluate_recordings(root: Path) -> str:
     st_margins: list[tuple[float, bool]] = []  # (margin of a wrong syllable, -inf if the right one won; labelled wrong?)
     # clip edges you dragged: (take:word, edge, Aloud's edge now minus yours, in ms)
     edge_errors: dict[str, list[tuple[str, str, float]]] = {"fix_mine": [], "fix_ref": []}
+    notes: list[str] = []
     for take, lab in takes:
+        if (lab.get("notes") or "").strip():
+            notes.append(f"- {take.name}: {lab['notes'].strip()}")
+        notes += [f"- {take.name}:{g['word']}: {g['note'].strip()}" for g in lab["words"] if (g.get("note") or "").strip()]
         passage = (take / "passage.txt").read_text(encoding="utf-8")
         a, scores, ref = analyse_and_score(passage, load_audio(take / "audio.wav"))
         for g in lab["words"]:
@@ -343,6 +347,8 @@ def evaluate_recordings(root: Path) -> str:
         "", "## Word clips you fixed by hand", "",
         "Aloud's edge minus yours, in ms: negative = Aloud's edge is too early, positive = too late.", "",
         *(_edge_table(edge_errors) or ["- none"]),
+        "", "## Your notes", "",
+        *(notes or ["- none"]),
     ]
     return "\n".join(lines) + "\n"
 

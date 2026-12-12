@@ -84,6 +84,8 @@
   .dict ol { margin: 2px 0 8px; padding-left: 20px; }
   .labelbox { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 10px; }
   .labelbox select { font: inherit; font-size: 14px; }
+  .note { font: inherit; font-size: 14px; width: 100%; box-sizing: border-box; padding: 6px 8px; margin-top: 6px;
+          border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); }
   .clip { margin: 8px 0 4px; }
   .clip .cliphead { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
   .clip canvas { display: block; width: 100%; height: 72px; border: 1px solid var(--line); border-radius: 6px;
@@ -137,6 +139,7 @@
         <span class="muted" id="labelmsg"></span>
       </div>
       <div class="muted" style="margin-top:6px">Mark words you know you got wrong (and words Aloud flagged wrongly as fine) in the word panel. This is how Aloud gets tuned to your voice.</div>
+      <textarea class="note" id="takenotes" rows="2" placeholder="Notes on the whole take (optional)"></textarea>
     </div>
   </section>
   <aside class="card" id="detail"><p class="muted">Click a word in the passage.</p></aside>
@@ -241,20 +244,23 @@
   // ------------------------------------------------------------ labels
   const LKEY = "aloud-labels:" + (D.take || D.title);
   const labels = {};
-  for (const w of W) labels[w.i] = {sound_errors: [], stress_wrong: false, skip: false, ok: false, fix_mine: null, fix_ref: null};
+  for (const w of W) labels[w.i] = {sound_errors: [], stress_wrong: false, skip: false, ok: false, fix_mine: null, fix_ref: null, note: ""};
   const saved = D.labels && D.labels.words ? D.labels.words : JSON.parse(localStorage.getItem(LKEY) || "null");
+  let takeNotes = D.labels && D.labels.words ? D.labels.notes || "" : localStorage.getItem(LKEY + ":notes") || "";
   if (saved) for (const l of saved) if (labels[l.i]) Object.assign(labels[l.i], l);
   const labelled = (i) => labels[i].sound_errors.length || labels[i].stress_wrong || labels[i].skip || labels[i].ok;
   function labelsJson() {
     return {
-      labelled: true, passage: D.text, notes: "",
+      labelled: true, passage: D.text, notes: takeNotes,
       words: W.map((w) => ({i: w.i, token: D.tokens.find((t) => t.i === w.token).text, word: w.text,
         sound_errors: labels[w.i].sound_errors, stress_wrong: labels[w.i].stress_wrong, skip: labels[w.i].skip,
-        ok: labels[w.i].ok, fix_mine: labels[w.i].fix_mine, fix_ref: labels[w.i].fix_ref})),
+        ok: labels[w.i].ok, fix_mine: labels[w.i].fix_mine, fix_ref: labels[w.i].fix_ref, note: labels[w.i].note})),
     };
   }
   function labelsChanged() {
     localStorage.setItem(LKEY, JSON.stringify(labelsJson().words));
+    localStorage.setItem(LKEY + ":notes", takeNotes);
+    if ($("takenotes").value !== takeNotes) $("takenotes").value = takeNotes;
     const bad = W.filter((w) => labels[w.i].sound_errors.length || labels[w.i].stress_wrong).length;
     const good = W.filter((w) => labels[w.i].ok).length;
     const cuts = W.filter((w) => labels[w.i].fix_mine || labels[w.i].fix_ref).length;
@@ -437,6 +443,7 @@
          `<select data-lab="cat">${D.categories.map((c) => `<option value="${c}" ${(L.sound_errors[0] || defCat) === c ? "selected" : ""}>${esc(c === "other" ? "other" : D.category_names[c])}</option>`).join("")}</select> ` +
          `<button class="toggle ${L.stress_wrong ? "on" : ""}" data-lab="stress">✗ stress</button>` +
          `<button class="toggle ${L.skip ? "on" : ""}" data-lab="skip">skip</button>` +
+         `<input class="note" data-note value="${esc(L.note)}" placeholder="Note, e.g. said “sessanta” instead of “settanta”">` +
          `<div class="muted" style="margin-top:8px">Where the word starts and ends: drag the edges if a clip is cut wrong. ` +
          `Click anywhere else to listen from there.</div>` + clipHtml(w, "mine") + clipHtml(w, "ref") + `</div>`;
     const entries = w.dict ? D.dictionary[w.dict] || [] : [];
@@ -605,13 +612,17 @@
       };
       if (cat) cat.onchange = () => { if (L.sound_errors.length) { L.sound_errors = [cat.value]; labelsChanged(); } };
       for (const c of box.querySelectorAll("[data-clip]")) setupClip(c, w, c.dataset.clip);
+      const note = box.querySelector("[data-note]");
+      if (note) note.oninput = () => { L.note = note.value; labelsChanged(); };
     }
   }
+  $("takenotes").oninput = (e) => { takeNotes = e.target.value; labelsChanged(); };
   labelsChanged();
   if (SERVED && D.take) {  // the saved labels.json is newer than the copy baked into this page
     fetch(`/takes/${encodeURIComponent(D.take)}/labels`).then((r) => r.json()).then((L) => {
       if (!L || !L.labelled || !L.words) return;
       for (const l of L.words) if (labels[l.i]) Object.assign(labels[l.i], l);
+      takeNotes = L.notes || "";
       labelsChanged();
       if (selected !== null) select(selected);
     }).catch(() => {});

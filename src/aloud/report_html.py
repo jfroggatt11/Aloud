@@ -30,7 +30,7 @@ log = logging.getLogger(__name__)
 
 CATEGORY_NAMES = {
     "soft_hard_c": "soft / hard c", "soft_hard_g": "soft / hard g", "gli": "gli", "gn": "gn", "sc": "sc",
-    "geminate": "double consonant", "z_voicing": "z", "vowel": "vowel", "other": "missing sound",
+    "geminate": "double consonant", "z_voicing": "z", "vowel": "vowel", "other": "missing or different sound",
     "info_open_closed": "open / closed vowel", "info_s_voicing": "s between vowels",
     "info_raddoppiamento": "raddoppiamento sintattico",
 }
@@ -75,6 +75,8 @@ def explain(p, prev_word: str | None = None) -> str:
     if cat == "vowel":
         return f"The vowel [{exp}] sounded like {heard}."
     if cat == "other":
+        if p.heard_as and p.heard_as != "∅":
+            return f"[{exp}] sounded like {heard}: check you read the right letters here."
         return f"The sound [{exp}] seems to be missing."
     if cat == "info_open_closed":
         return (f"Standard Italian has [{exp}] here; you said {heard}. Open and closed e/o vary by region, "
