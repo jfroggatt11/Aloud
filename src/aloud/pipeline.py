@@ -133,6 +133,15 @@ def _refine_bounds(db: np.ndarray, spikes: list[tuple[float, float]], blocked: l
     # Between neighbouring words.
     for i in range(len(spikes) - 1):
         last, nxt = spikes[i][1], spikes[i + 1][0]
+        tries = [(a, b) for a, b in blocked if a < nxt and b > last]
+        if tries:  # a restart in between: stop before the first try, start after the last one
+            hi, lo = max(last, min(a for a, _ in tries)), min(nxt, max(b for _, b in tries))
+            sil = np.flatnonzero(silent[fr(last + 0.04) : fr(hi)])
+            out[i][1] = last + 0.04 + sil[0] * hop_s if len(sil) else hi
+            on_lo = max(lo, nxt - 0.3)
+            ons = np.flatnonzero(silent[fr(on_lo) : fr(nxt)])
+            out[i + 1][0] = on_lo + (ons[-1] + 1) * hop_s if len(ons) else on_lo
+            continue
         lo, hi = clip(last + 0.04, nxt)
         if hi - lo < 2 * hop_s:
             mid = (last + nxt) / 2 if nxt > last else last
@@ -172,7 +181,6 @@ def analyse(
         by_token.setdefault(wp.token_index, []).append(wp)
 
     logp = rec.emissions(audio)
-    fps = rec.frame_rate
 
     # Numbers: keep whichever accepted reading fits the audio best.
     choice: dict[int, int] = {}
@@ -198,7 +206,17 @@ def analyse(
         by_token[t.index] = best_words
         choice[t.index] = best_k
 
-    words = _flatten(by_token)
+    return _assemble(text, audio, tokens, _flatten(by_token), logp, rec, choice)
+
+
+def with_words(analysis: Analysis, words: list[WordPhon], rec: PhonemeRecognizer) -> Analysis:
+    """The same recording aligned to other expected pronunciations (the acoustic model isn't run again)."""
+    return _assemble(analysis.text, analysis.audio, analysis.tokens, words, analysis.logp, rec, analysis.variant_choice)
+
+
+def _assemble(text: str, audio: np.ndarray, tokens: list[Token], words: list[WordPhon], logp: np.ndarray,
+              rec: PhonemeRecognizer, choice: dict[int, int]) -> Analysis:
+    fps = rec.frame_rate
     tm, al = _align(words, logp, rec)
     decoded = greedy_decode(logp, rec.vocab, rec.blank_id)
 

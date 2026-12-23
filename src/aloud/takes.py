@@ -9,6 +9,7 @@ if there isn't one yet; existing labels are never overwritten.
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 
 # Voices the stress measurement is cross-checked on: a word's verdict is withheld
@@ -23,8 +24,6 @@ def analyse_and_score(passage: str, audio, reference: str | None = "paola"):
     check is run on it too: words whose reference it misjudges get the
     verdict "unclear" instead of a guess.
     """
-    import logging
-
     from .acoustic import default_recognizer
     from .pipeline import analyse
     from .score_sounds import score_sounds
@@ -89,7 +88,10 @@ def write_take_reports(take: Path, res, scores, ref=None, reference: str | None 
 
     (take / "report.json").write_text(json.dumps(to_json(res, scores), ensure_ascii=False, indent=2), encoding="utf-8")
     labels = read_labels(take)
-    if labels is None:
+    if labels is None and (take / "labels.json").exists():
+        # A typo from hand-editing must not cost you your labels.
+        logging.getLogger(__name__).warning("%s is not valid JSON; left as it is", take / "labels.json")
+    elif labels is None:
         (take / "labels.json").write_text(
             json.dumps(label_template(res.words, res.text), ensure_ascii=False, indent=2), encoding="utf-8")
     data = report_data(res, scores, title_of(take), reference, take=take.name, ref=ref,

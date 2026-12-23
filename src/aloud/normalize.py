@@ -36,6 +36,7 @@ _MASTER = re.compile(
     """,
     re.VERBOSE,
 )
+ELIDED = re.compile(r"[cdlmnstv]'", re.IGNORECASE)  # an article or clitic cut off before a number
 _ROMAN = re.compile(r"^M{0,3}(CM|CD|D?C{0,3})(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})$")
 
 
@@ -181,7 +182,9 @@ def normalize(text: str) -> list[Token]:
             if val and (nxt.startswith("secol") or nxt == "sec." or (prev[:1].isupper() and not sep and (len(s) > 1 or s in "VX"))):
                 variants = [_w(ordinal(val))]
             else:
-                tokens.append(Token(len(tokens), s, m.start(), m.end(), "word", [[s.rstrip("'") or s]]))
+                # "l'8": keep the apostrophe on a lone consonant, or it reads as the letter's name ("elle")
+                said = s if ELIDED.fullmatch(s) else s.rstrip("'") or s
+                tokens.append(Token(len(tokens), s, m.start(), m.end(), "word", [[said]]))
                 continue
         elif kind == "date":
             d, mo, y = (int(x) for x in s.split("/"))

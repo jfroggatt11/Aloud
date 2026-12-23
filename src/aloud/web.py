@@ -127,8 +127,11 @@ def score(
         raise HTTPException(400, "No passage: type one, pick one, or upload a photo.")
     samples = _load(audio)
     safe = "".join(c for c in name if c.isalnum() or c in "-_") or "passage"
+    try:  # before saving, so a recording that can't be scored doesn't leave a broken take behind
+        res, scores, ref = analyse_and_score(text.strip(), samples)
+    except ValueError as e:  # no words in the text, or far too short for it
+        raise HTTPException(400, f"Couldn't match the recording to the text ({e}).") from e
     take = save_take(RECORDINGS, PASSAGES / f"{safe}.txt", text.strip(), np.asarray(samples, dtype=np.float32), "browser")
-    res, scores, ref = analyse_and_score(text.strip(), samples)
     write_take_reports(take, res, scores, ref)
     return JSONResponse({"take": take.name, "url": f"/takes/{take.name}"})
 

@@ -70,14 +70,16 @@ def collect(recs: list[dict], items: dict[str, dict]) -> list[dict]:
     """Run the pipeline on every recording; keep per-word, per-phone features."""
     from .acoustic import default_recognizer
     from .pipeline import analyse
-    from .score_sounds import score_sounds
+    from .score_sounds import CATEGORIES, score_sounds
 
     rec = default_recognizer()
     rows = []
     for r in recs:
         it = items[r["id"]]
         a = analyse(it["text"], r["wav"], rec)
-        scores = score_sounds(a, rec.vocab, rec.blank_id)
+        # Infinite thresholds: only the threshold-free "both checks agree" vowel rule sets a severity,
+        # so the shipped thresholds can't leak into the held-out numbers.
+        scores = score_sounds(a, rec.vocab, rec.blank_id, dict.fromkeys(CATEGORIES, math.inf))
         targets = set(_target_word_indices(it, a.words))
         speech_rate = len(a.token_map.ids) / max(a.duration, 1e-6)
         for wi, (w, ws) in enumerate(zip(a.words, scores)):
@@ -258,6 +260,8 @@ def evaluate_recordings(root: Path) -> str:
     if not takes:
         return f"No labelled takes in {root} (record with `aloud record`, then set \"labelled\": true)."
     n_words = fa = tp = tp_cat = fn = 0
+    unmatched: list[str] = []  # labels that no longer line up with a word (e.g. a number now read another way)
+    st_unchecked: list[str] = []  # stress mistakes on words the stress check skips
     fa_examples, miss_examples = [], []
     per_cat: dict[str, list[int]] = {}
     st = {"checked": 0, "labelled_wrong": 0, "flagged_wrong": 0, "detected": 0, "false_alarms": 0, "heard_right": 0,
@@ -276,6 +280,7 @@ def evaluate_recordings(root: Path) -> str:
         for g in lab["words"]:
             i = g["i"]
             if i >= len(a.words) or g["word"] != a.words[i].wp.text:
+                unmatched.append(f"{take.name}:{g['word']}")
                 continue
             spans = {"fix_mine": (a.words[i].start, a.words[i].end),
                      "fix_ref": ref.word_spans[i] if ref and i < len(ref.word_spans) else None}
@@ -308,6 +313,8 @@ def evaluate_recordings(root: Path) -> str:
                     st_fa.append(f"{take.name}:{w.wp.text}")
                 if wrong and not flagged:
                     st_miss.append(f"{take.name}:{w.wp.text}(heard {sr.heard}, margin {sr.margin})")
+            elif gold.get("stress_wrong"):
+                st_unchecked.append(f"{take.name}:{w.wp.text} ({sr.reason})")
             pred, true = set(ws.errors), set(gold["sound_errors"])
             if true:
                 for c in true:
@@ -333,6 +340,7 @@ def evaluate_recordings(root: Path) -> str:
         "", "Per category (detected/labelled): " + ", ".join(f"{c} {d}/{n}" for c, (n, d) in sorted(per_cat.items())),
         "", "False alarms: " + (", ".join(fa_examples) or "none"),
         "", "Missed: " + (", ".join(miss_examples) or "none"),
+        *(["", "Labels left out, the word there has changed since: " + ", ".join(unmatched)] if unmatched else []),
         "", f"## Stress ({st['checked']} checkable words)", "",
         f"- Most prominent syllable = the right one on {st['heard_right']}/{st['checked'] - st['labelled_wrong']} words you stressed correctly",
         f"- Wrong stress you marked: {st['labelled_wrong']}; flagged: {st['detected']}",
@@ -341,6 +349,7 @@ def evaluate_recordings(root: Path) -> str:
         f"- Withheld as unclear (reference misjudged too): {st['unclear_wrong']} of your mistakes, "
         f"{st['unclear_right']} correct words",
         "- Missed: " + (", ".join(st_miss) or "none"),
+        "- Your stress mistakes on words Aloud doesn't check: " + (", ".join(st_unchecked) or "none"),
         "", "Cutoff sweep (flag when a wrong syllable wins by more than the cutoff):", "",
         "| cutoff | mistakes caught | correct words flagged |", "|---|---|---|",
         *[f"| {c} | {sum(m > c and w for m, w in st_margins)}/{st['labelled_wrong']} | "
@@ -496,7 +505,7 @@ def _stress_eval(train: list[dict], test: list[dict], slack: float = 0.25) -> di
         "accuracy_correct": sum(x.heard in x.expected for _, x in correct) / max(len(correct), 1),
         "n_correct": len(correct), "false_alarms": sum(x.verdict == "wrong" for _, x in correct),
         "n_errors": len(errors), "detected": sum(x.verdict == "wrong" for _, x in errors),
-        "heard_wrong_unflagged": sum(x.verdict == "unsure" for _, x in errors),
+        "heard_wrong_unflagged": sum(x.verdict in ("unsure", "listen") for _, x in errors),
         "fa_examples": [f"{r['voice']}:{r['word']}" for r, x in correct if x.verdict == "wrong"],
         "missed": [f"{r['voice']}:{r['word']}(heard {x.heard}, margin {x.margin})" for r, x in errors if x.verdict != "wrong"],
     }
@@ -529,6 +538,16 @@ def stress_markdown(R: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def write_fitted_weights(final: dict) -> None:
+    """Save fitted weights. The cutoffs were set on real recordings, so they are kept: the synthetic
+    zero-false-alarm cutoff is only recorded next to them."""
+    from .score_stress import CONFIG_PATH
+
+    old = json.loads(CONFIG_PATH.read_text())
+    old["config"].update(weights=final["weights"], threshold_synthetic_zero_fa=final["threshold"])
+    CONFIG_PATH.write_text(json.dumps(old, indent=2, ensure_ascii=False) + "\n")
+
+
 def run_stress(voices: list[str], fit: bool = False) -> dict:
     cache = OUT_DIR / "stress_features.json"
     rows = collect_stress(voices)
@@ -536,11 +555,5 @@ def run_stress(voices: list[str], fit: bool = False) -> dict:
     R = stress_report(rows)
     (ROOT / "eval" / "results_stress.md").write_text(stress_markdown(R), encoding="utf-8")
     if fit:
-        from .score_stress import CONFIG_PATH, DEFAULTS
-
-        CONFIG_PATH.write_text(json.dumps({
-            "note": "Prominence weights (fitted by `aloud eval-stress --fit`) and the margin needed to flag wrong stress.",
-            "config": {**{k: v for k, v in DEFAULTS.items() if k != "weights"},
-                       "weights": R["final"]["weights"], "threshold": R["final"]["threshold"]},
-        }, indent=2) + "\n")
+        write_fitted_weights(R["final"])
     return R

@@ -647,7 +647,9 @@
     $("practice").classList.add("open");
     renderStep();
   }
-  function closePractice() { $("practice").classList.remove("open"); stopAll(); }
+  // Leaving a step while recording: let go of the microphone and drop that try.
+  function dropRecording() { const r = P.rec; P.rec = null; if (r) r.stop().catch(() => {}); }
+  function closePractice() { dropRecording(); P.k = -1; $("practice").classList.remove("open"); stopAll(); }
   function renderStep(result) {
     const step = P.queue[P.k];
     if (!step) {
@@ -692,7 +694,7 @@
         if (p === "orig") playSeg("mine", s.mine[0], s.mine[1], 0.1);
       }
     };
-    $("pnext").onclick = () => { P.k++; renderStep(); };
+    $("pnext").onclick = () => { dropRecording(); P.k++; renderStep(); };
     $("pclose").onclick = closePractice;
     $("precord").onclick = toggleRecord;
   }
@@ -711,18 +713,19 @@
     P.rec = null;
     b.textContent = "● Record"; b.classList.remove("rec");
     $("pstatus").textContent = "Checking…";
-    const step = P.queue[P.k];
+    const k = P.k, step = P.queue[k];
     const text = step.kind === "word" ? step.w.text : D.sentences[step.si].text;
     const fd = new FormData();
     fd.append("text", text); fd.append("audio", blob, "try.wav");
     try {
       const r = await fetch("/practice", {method: "POST", body: fd});
       const body = await r.json();
+      if (P.k !== k) return;  // you moved on while it was being checked
       if (!r.ok) throw new Error(body.detail || r.statusText);
       renderStep(resultHtml(step, body, blob));
       const replay = $("pmine");
       if (replay) replay.onclick = () => playBlob(blob);
-    } catch (e) { $("pstatus").textContent = e.message; }
+    } catch (e) { if (P.k === k) $("pstatus").textContent = e.message; }
   }
   function resultHtml(step, body, blob) {
     const ws = body.words;

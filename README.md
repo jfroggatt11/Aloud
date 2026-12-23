@@ -52,6 +52,7 @@ uv run aloud serve                                 # local web page: record, lab
 uv run aloud rescore [--take NAME]                 # re-score saved takes with the current code
 uv run aloud eval-synthetic [--write-thresholds]   # synthetic error set → eval/results_sounds.md
 uv run aloud eval-stress [--fit]                   # moved-stress set → eval/results_stress.md
+uv run aloud eval-swaps                            # automatic test on your own takes → eval/results_swaps.md
 uv run pytest
 ```
 
@@ -241,6 +242,16 @@ numbers, dates, z/s, everyday speech, written accents, a story.
 - Thresholds are tuned **leave-one-voice-out**, allowing no false alarms on
   the tuning voices, so each voice's numbers come from thresholds it never
   saw. Results are in `eval/results_sounds.md`.
+
+`aloud eval-swaps` tests on your own takes without hand labels (`swaps.py`).
+It leaves the audio alone and changes what Aloud *expects*: if you said *cena*
+correctly and Aloud is told to expect /ˈkena/, the recording contains a known
+soft/hard c mistake. The same is done for stress. It reports how many of these
+each check catches, how many words are flagged with nothing swapped, and a
+suggested threshold per sound; it never changes the thresholds itself. The
+Piper voices are tested too, as readings known to be right. Words Aloud
+already flags, and words you labelled wrong, are left out of the swaps. It
+takes about a minute (`--jobs` sets the number of processes).
 
 Synthetic speech is an optimistic test: Piper and espeak work out
 pronunciations with the same espeak-ng rules we compare against. Real

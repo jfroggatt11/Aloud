@@ -1,4 +1,4 @@
-"""Command line: score, record, serve, lookup, say, eval-synthetic, eval-stress, eval-recordings, build-lexicon."""
+"""Command line: score, record, serve, lookup, say, eval-synthetic, eval-stress, eval-recordings, eval-swaps, build-lexicon."""
 
 from __future__ import annotations
 
@@ -91,7 +91,7 @@ def _analyse_and_print(passage: str, audio, title: str, reference: str | None = 
         for n in w.wp.notes:
             console.print(f"[dim]{w.wp.text}: {n}[/dim]")
 
-    return res, scores
+    return res, scores, ref
 
 
 _ORD = {1: "last", 2: "2nd-last", 3: "3rd-last", 4: "4th-last"}
@@ -107,6 +107,8 @@ def _stress_cell(st) -> str:
     heard = _ORD.get(st.heard, f"{st.heard}th-last")
     if st.verdict == "wrong":
         return f"[red]✗ on {heard} ({st.confidence:.0%})[/red]"
+    if st.verdict == "listen":
+        return f"[yellow]listen: {heard}[/yellow]"
     return f"[dim]? {heard}[/dim]"
 
 
@@ -229,6 +231,21 @@ def eval_stress(
     with console.status("Synthesizing and measuring syllables…"):
         run_stress(voices.split(","), fit)
     print((ROOT / "eval" / "results_stress.md").read_text())
+
+
+@app.command("eval-swaps")
+def eval_swaps(
+    root: Path = typer.Option(Path("recordings"), help="Folder of takes."),
+    voices: str = typer.Option("paola,riccardo", help="Also test these TTS voices reading the passages ('' for none)."),
+    jobs: int = typer.Option(3, min=1, help="Processes to use (each needs about 1.5 GB of memory)."),
+) -> None:
+    """Test on your own takes without hand labels: swap the expected sound or stress, see if Aloud notices."""
+    logging.basicConfig(level=logging.WARNING)
+    from .swaps import run
+
+    with console.status("Swapping sounds and stress…"):
+        text = run(root, [v for v in voices.split(",") if v], jobs)
+    print(text)
 
 
 @app.command()

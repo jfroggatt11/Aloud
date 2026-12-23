@@ -11,6 +11,7 @@ from functools import lru_cache
 
 from .config import setup_espeak
 from .lexicon import stress_positions
+from .normalize import ELIDED
 from .phones import Pron, parse_ipa
 
 log = logging.getLogger(__name__)
@@ -164,6 +165,8 @@ def g2p(sentences: list[list[tuple[str, int, str]]]) -> list[WordPhon]:
     out: list[WordPhon] = []
     for sent, parts in zip(sentences, ipas):
         for (word, ti, kind), ipa in zip(sent, parts):
+            if ELIDED.fullmatch(word):  # just the consonant, not the letter's name
+                ipa = "tʃ" if word[0].lower() == "c" else word[0].lower()
             out.append(WordPhon(word, ti, kind, ipa, parse_ipa(ipa)))
     _fix_number_compounds(out)
     for wp in out:

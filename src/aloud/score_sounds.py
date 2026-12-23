@@ -290,7 +290,9 @@ def _name_substitutions(ps: list[PhoneScore], ops: list[tuple[str, str, str]]) -
         k += 1
 
 
-def score_sounds(analysis, vocab: dict[str, int], blank: int, thr: dict[str, float] | None = None) -> list[WordScore]:
+def score_sounds(analysis, vocab: dict[str, int], blank: int, thr: dict[str, float] | None = None,
+                 only: set[int] | None = None) -> list[WordScore]:
+    """Score every word, or just the word indices in `only` (the others come back empty)."""
     thr = thr or thresholds()
     tm, al, logp = analysis.token_map, analysis.alignment, analysis.logp
     words = analysis.words
@@ -298,7 +300,9 @@ def score_sounds(analysis, vocab: dict[str, int], blank: int, thr: dict[str, flo
     db = energy_db(analysis.audio)
     spoken = [s for s in al.spans if s[0] >= 0]
     fps = T / analysis.duration
-    rate = len(tm.ids) / max((spoken[-1][1] - spoken[0][0] + 1) / fps, 1e-3)  # phone tokens per second
+    f_first, f_last = spoken[0][0], spoken[-1][1] + 1
+    n_read = f_last - f_first - int(analysis.abandoned[f_first:f_last].sum())  # restarted tries aren't in tm.ids
+    rate = len(tm.ids) / max(n_read / fps, 1e-3)  # phone tokens per second
 
     pos: dict[tuple[int, int], list[int]] = {}
     word_tok: dict[int, list[int]] = {}
@@ -309,7 +313,7 @@ def score_sounds(analysis, vocab: dict[str, int], blank: int, thr: dict[str, flo
     results: list[WordScore] = []
     for wi, w in enumerate(words):
         phones = w.wp.pron.phones
-        if wi not in word_tok:
+        if wi not in word_tok or (only is not None and wi not in only):
             results.append(WordScore(wi, []))
             continue
         # Context window ±CONTEXT_WORDS words, cut in the blank frames between spikes.
