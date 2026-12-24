@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aloud speed test</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: light dark; --line: color-mix(in srgb, CanvasText 20%, Canvas); }
+  body { font: 17px/1.5 system-ui, sans-serif; max-width: 34rem; margin: 0 auto; padding: 1.25rem 1rem 3rem; }
+  h1 { font-size: 1.4rem; margin: 0 0 .25rem; }
+  h2 { font-size: 1.05rem; margin: 1.75rem 0 .5rem; }
+  p { margin: .5rem 0; }
+  button { font: inherit; min-height: 48px; padding: .5rem 1rem; border: 1px solid var(--line); border-radius: 10px; width: 100%; margin: .25rem 0; }
+  button:disabled { opacity: .45; }
+  audio { width: 100%; margin-top: .5rem; }
+  table { border-collapse: collapse; width: 100%; font-size: .92rem; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: .45rem .5rem .45rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  #sounds { overflow-wrap: anywhere; }
+  .small { font-size: .88rem; opacity: .8; }
+</style>
+<h1>Aloud speed test</h1>
+<p>Times the speech model on this phone. Your recording stays in this page.</p>
+
+<h2>1. Choose a recording</h2>
+<button id="rec">Record yourself (stops after 40 s)</button>
+<button id="sample">Use the sample reading</button>
+<audio id="player" controls hidden></audio>
+<p id="clip" class="small">Nothing chosen yet.</p>
+
+<h2>2. Run each engine</h2>
+<button class="run" data-engine="gpu" disabled>Graphics chip</button>
+<button class="run" data-engine="multi" disabled>Several cores</button>
+<button class="run" data-engine="single" disabled>One core</button>
+<p id="status" role="status">Keep the screen on and this page open while it runs.</p>
+
+<h2>3. Results</h2>
+<table><thead><tr><th>Engine</th><th>Recording</th><th>Analysis</th><th>Loading</th></tr></thead><tbody id="rows"></tbody></table>
+<p id="sounds" class="small"></p>
+<button id="copy" disabled>Copy results</button>
+<p id="device" class="small"></p>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const cores = navigator.hardwareConcurrency || 1;
+const threads = Math.min(4, Math.max(2, Math.ceil(cores / 2)));  // about the number of fast cores in most phones
+const NAMES = { gpu: "Graphics chip", multi: `Several cores (${threads})`, single: "One core" };
+const lines = [];
+let audio = null, first = null, busy = false, recorder = null;
+
+const vocab = await fetch("vocab.json").then((r) => r.json());
+const sound = Object.fromEntries(Object.entries(vocab).map(([k, v]) => [v, k]));
+
+const gpu = navigator.gpu ? await navigator.gpu.requestAdapter().catch(() => null) : null;
+const model = (await navigator.userAgentData?.getHighEntropyValues(["model", "platformVersion"]).catch(() => null)) ?? {};
+const device = [model.model, navigator.userAgentData?.platform, model.platformVersion, `${cores} cores`,
+  navigator.deviceMemory ? `memory reported as ${navigator.deviceMemory} GB (Chrome rounds and caps this)` : null,
+  `graphics chip ${gpu ? "available" : "not available"}`, `several cores ${crossOriginIsolated ? "available" : "not available"}`,
+].filter(Boolean).join(", ");
+$("device").textContent = device;
+
+function refresh() {
+  const recording = recorder?.state === "recording";
+  for (const b of document.querySelectorAll(".run")) {
+    const possible = { gpu: !!gpu, multi: crossOriginIsolated, single: true }[b.dataset.engine];
+    b.disabled = busy || recording || !audio || !possible;
+  }
+  $("rec").disabled = busy;
+  $("sample").disabled = busy || recording;
+  $("copy").disabled = !lines.length;
+}
+
+function row(engine, clip, analysis, loading) {
+  const tr = document.createElement("tr");
+  for (const v of [NAMES[engine], clip, analysis, loading]) tr.insertCell().textContent = v;
+  $("rows").append(tr);
+  lines.push([NAMES[engine], clip, analysis, loading && `loading ${loading}`].filter(Boolean).join(" | "));
+}
+
+// If Chrome kills the page (usually out of memory), the marker is still there after the reload.
+const MARK = "aloud-running";
+const crashed = localStorage.getItem(MARK);
+if (crashed) {
+  localStorage.removeItem(MARK);
+  if (NAMES[crashed]) row(crashed, "", "The page closed during this run, probably out of memory", "");
+}
+
+async function use(blob, name) {
+  const ctx = new OfflineAudioContext(1, 1, 16000);  // decoding resamples to 16 kHz
+  const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
+  const mono = new Float32Array(buf.length);
+  for (let c = 0; c < buf.numberOfChannels; c++) {
+    const d = buf.getChannelData(c);
+    for (let i = 0; i < d.length; i++) mono[i] += d[i] / buf.numberOfChannels;
+  }
+  if (mono.length < 16000) throw new Error("that recording is shorter than a second");
+  audio = mono;
+  first = null;
+  URL.revokeObjectURL($("player").src);
+  $("player").src = URL.createObjectURL(blob);
+  $("player").hidden = false;
+  $("clip").textContent = `${name}: ${buf.duration.toFixed(1)} s`;
+}
+
+$("sample").onclick = async () => {
+  try {
+    const r = await fetch("sample.wav");
+    if (!r.ok) throw new Error("no sample on the Mac; record yourself instead");
+    await use(await r.blob(), "Sample reading");
+  } catch (e) { $("clip").textContent = `Couldn't load the sample: ${e.message}`; }
+  refresh();
+};
+
+$("rec").onclick = async () => {
+  if (recorder?.state === "recording") return recorder.stop();
+  let stream;
+  $("rec").disabled = true;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    const parts = [];
+    recorder = new MediaRecorder(stream);
+    const limit = setTimeout(() => recorder.state === "recording" && recorder.stop(), 40000);
+    recorder.ondataavailable = (e) => parts.push(e.data);
+    recorder.onstop = async () => {
+      clearTimeout(limit);
+      stream.getTracks().forEach((t) => t.stop());
+      $("rec").textContent = "Record again (stops after 40 s)";
+      try { await use(new Blob(parts, { type: recorder.mimeType }), "Your recording"); }
+      catch (e) { $("clip").textContent = `Couldn't use the recording: ${e.message}`; }
+      refresh();
+    };
+    recorder.start();
+    $("rec").textContent = "Stop recording";
+    $("clip").textContent = "Recording…";
+  } catch (e) {
+    stream?.getTracks().forEach((t) => t.stop());
+    $("clip").textContent = `Couldn't use the microphone: ${e.message}`;
+  }
+  refresh();
+};
+
+for (const b of document.querySelectorAll(".run")) b.onclick = async () => {
+  const engine = b.dataset.engine, clip = `${(audio.length / 16000).toFixed(1)} s`;
+  busy = true;
+  refresh();
+  localStorage.setItem(MARK, engine);
+  const lock = await navigator.wakeLock?.request("screen").catch(() => null);
+  const w = new Worker("worker.js", { type: "module" });
+  const finish = (text) => {
+    w.terminate();
+    lock?.release();
+    localStorage.removeItem(MARK);
+    busy = false;
+    $("status").textContent = text;
+    refresh();
+  };
+  const fail = (text) => { row(engine, clip, `Failed: ${text}`, ""); finish("That engine didn't work here. Try another one."); };
+  w.onerror = (e) => fail(e.message || "the engine stopped");
+  w.onmessage = ({ data: m }) => {
+    if (m.type === "status") $("status").textContent = m.text;
+    if (m.type === "error") fail(m.text);
+    if (m.type === "done") {
+      let agree = "";
+      if (first) agree = `, ${((100 * m.ids.filter((v, i) => v === first[i]).length) / first.length).toFixed(1)}% same as first engine`;
+      else first = m.ids;
+      row(engine, clip, `${m.runs[0].toFixed(1)} s, then ${m.runs[1].toFixed(1)} s${agree}`, `${m.load.toFixed(1)} s`);
+      const heard = m.ids.filter((v, i) => v !== m.ids[i - 1]).map((v) => sound[v]).filter((s) => !/^[<[|]/.test(s)).join(" ");
+      $("sounds").textContent = `Sounds heard: ${heard}`;
+      finish("Done. Try the next engine.");
+    }
+  };
+  $("status").textContent = "Starting…";
+  w.postMessage({ engine, threads: engine === "multi" ? threads : 1, audio });
+};
+
+$("copy").onclick = async () => {
+  const text = [device, ...lines].join("\n");
+  try { await navigator.clipboard.writeText(text); $("copy").textContent = "Copied"; }
+  catch { prompt("Copy this:", text); }
+};
+refresh();
+</script>
+</html>

@@ -100,6 +100,18 @@ uv run aloud record --text eval/passages/p01_c_g.txt [--device "MacBook"]
 `eval/passages/` has 10 practice passages: c/g, gli/gn/sc, doubles, stress,
 numbers, dates, z/s, everyday speech, written accents, a story.
 
+## Phone speed test (experimental)
+
+Checks whether the speech model runs fast enough in Chrome on an Android phone, without the Mac doing the work.
+
+1. Make the compressed models (about 750 MB in `~/.cache/aloud/onnx`): `uv run python tools/export_onnx.py`
+2. Start the test page: `uv run python tools/phone_test/serve.py`
+3. Install `adb`: `brew install --cask android-platform-tools`
+4. On the phone, turn on Developer options and USB debugging, plug it in and accept the prompt.
+5. `adb reverse tcp:8766 tcp:8766`, then open `http://localhost:8766` in Chrome on the phone.
+
+Your recording stays in the page. The first start downloads ONNX Runtime Web (about 45 MB).
+
 ## How it works
 
 1. **Normalisation** (`normalize.py`). The passage is split into tokens with
